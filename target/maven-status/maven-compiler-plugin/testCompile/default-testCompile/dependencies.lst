@@ -125,3 +125,5 @@ classpath:/home/batman/.m2/repository/org/springframework/boot/spring-boot-start
 classpath:/home/batman/.m2/repository/org/springframework/boot/spring-boot-webmvc-test/4.2.0/spring-boot-webmvc-test-4.2.0.jar	45813:1795110962000
 classpath:/home/batman/.m2/repository/org/springframework/boot/spring-boot-web-server/4.2.0/spring-boot-web-server-4.2.0.jar	185845:1795110962000
 classpath:/home/batman/.m2/repository/org/springframework/boot/spring-boot-resttestclient/4.2.0/spring-boot-resttestclient-4.2.0.jar	35773:1795110950000
+classpath:/home/batman/.m2/repository/org/postgresql/postgresql/42.7.14/postgresql-42.7.14.jar	1221004:1791409271000
+classpath:/home/batman/.m2/repository/org/checkerframework/checker-qual/3.55.1/checker-qual-3.55.1.jar	241885:1775251283000
