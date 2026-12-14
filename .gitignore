@@ -1,1 +1,3 @@
 ./src/resources/application.properties
+./src/test/
+.target/
