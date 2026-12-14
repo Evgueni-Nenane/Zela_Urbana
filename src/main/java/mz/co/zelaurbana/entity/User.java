@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 @Entity
+@Table(name = "users")
 @AllArgsConstructor
 @NoArgsConstructor
 @Getter
@@ -28,7 +29,7 @@ public class User implements Serializable {
     @Column(nullable = false, length = 45)
     private String lastname;
 
-    @Column(nullable = false, length = 45)
+    @Column(nullable = false, length = 45, unique = true)
     private String email;
 
     @Column(nullable = false, length = 10)

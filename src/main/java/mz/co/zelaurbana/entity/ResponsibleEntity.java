@@ -31,7 +31,7 @@ public class ResponsibleEntity implements Serializable {
     @Column(nullable = false, length = 100)
     private String email;
 
-    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "responsibleEntity", cascade = CascadeType.ALL)
     private List<User> users = new ArrayList<>();
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

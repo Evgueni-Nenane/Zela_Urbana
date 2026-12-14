@@ -47,7 +47,7 @@ public class Occurrence implements Serializable {
     @JoinColumn(name = "categoryId", nullable = false)
     private Category category;
 
-    @OneToMany(mappedBy = "occurrence_id", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "occurrence", cascade = CascadeType.ALL)
     private List<Evidence> evidences = new ArrayList<>();
 
     @Transient  

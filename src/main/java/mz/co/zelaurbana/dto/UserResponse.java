@@ -1,0 +1,33 @@
+package mz.co.zelaurbana.dto;
+
+import mz.co.zelaurbana.entity.ResponsibleEntity;
+import mz.co.zelaurbana.entity.Role;
+import mz.co.zelaurbana.entity.User;
+
+public record UserResponse(
+        Long id,
+        String name,
+        String lastname,
+        String email,
+        String contact,
+        String role,
+        Long roleId,
+        Long responsibleId,
+        boolean active) {
+
+    public static UserResponse from(User user) {
+        Role role = user.getRole();
+        ResponsibleEntity responsible = user.getResponsibleEntity();
+
+        return new UserResponse(
+                user.getUserId(),
+                user.getName(),
+                user.getLastname(),
+                user.getEmail(),
+                user.getContact(),
+                role != null ? role.getName() : null,
+                role != null ? role.getRoleId() : null,
+                responsible != null ? responsible.getResponsibleId() : null,
+                user.isActive());
+    }
+}

@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
+@Table(name = "sessions")
 @NoArgsConstructor
 @AllArgsConstructor
 @Getter
@@ -20,7 +21,7 @@ public class Session implements  Serializable {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long sessionID;
 
-    @Column(nullable = false)
+    @Column(nullable = false, unique = true, length = 64)
     private String token;
 
     @Column(nullable = false)
@@ -30,7 +31,7 @@ public class Session implements  Serializable {
     private LocalDateTime expirationTime;
 
     @Column(nullable = false)
-    private boolean isActive;
+    private boolean isActive = true;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
