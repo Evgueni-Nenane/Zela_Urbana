@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import mz.co.zelaurbana.dto.ChangePasswordRequest;
 import mz.co.zelaurbana.dto.CreateUserRequest;
+import mz.co.zelaurbana.dto.RegisterRequest;
 import mz.co.zelaurbana.dto.UpdateUserRequest;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
 import mz.co.zelaurbana.entity.Role;
@@ -27,6 +28,10 @@ import mz.co.zelaurbana.repository.UserRepository;
 public class UserService {
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    private static final String ROLE_CITIZEN = "CIDADAO";
+    private static final String ROLE_OFFICER = "OFFICER";
+    private static final int PASSWORD_MIN_LENGTH = 8;
+    private static final int PASSWORD_MAX_LENGTH = 72;
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -62,15 +67,14 @@ public class UserService {
         String lastname = requiredText(request.lastname(), "lastname", 45);
         String email = validEmail(request.email());
         String contact = requiredText(request.contact(), "contact", 10);
-        String password = requiredText(request.password(), "password", 72);
+        String password = validPassword(request.password());
 
         if (userRepository.existsByEmail(email)) {
             throw new ConflictException("E-mail já cadastrado");
         }
 
         Role role = findRole(requiredId(request.roleId(), "roleId"));
-        ResponsibleEntity responsible = findResponsibleEntity(
-                requiredId(request.responsibleId(), "responsibleId"));
+        ResponsibleEntity responsible = resolveResponsibleEntity(role, request.responsibleId());
 
         User user = new User();
         user.setName(name);
@@ -82,6 +86,40 @@ public class UserService {
         user.setRegistrationDate(LocalDateTime.now());
         user.setRole(role);
         user.setResponsibleEntity(responsible);
+
+        return userRepository.save(user);
+    }
+
+    /**
+     * Registo público de cidadão. O perfil é atribuído pelo servidor e a conta
+     * fica sem entidade responsável.
+     */
+    @Transactional
+    public User registerCitizen(RegisterRequest request) {
+        String name = requiredText(request.name(), "name", 45);
+        String lastname = requiredText(request.lastname(), "lastname", 45);
+        String email = validEmail(request.email());
+        String contact = requiredText(request.contact(), "contact", 10);
+        String password = validPassword(request.password());
+
+        if (userRepository.existsByEmail(email)) {
+            throw new ConflictException("E-mail já cadastrado");
+        }
+
+        Role citizenRole = roleRepository.findByNameIgnoreCase(ROLE_CITIZEN)
+                .orElseThrow(() -> new BadRequestException(
+                        "Perfil de cidadão (CIDADAO) não configurado na base de dados"));
+
+        User user = new User();
+        user.setName(name);
+        user.setLastname(lastname);
+        user.setEmail(email);
+        user.setContact(contact);
+        user.setPassword(passwordEncoder.encode(password));
+        user.setActive(true);
+        user.setRegistrationDate(LocalDateTime.now());
+        user.setRole(citizenRole);
+        user.setResponsibleEntity(null);
 
         return userRepository.save(user);
     }
@@ -116,13 +154,21 @@ public class UserService {
             user.setActive(request.active());
         }
 
+        String roleName = normalizedRoleName(user.getRole());
+        if (ROLE_CITIZEN.equals(roleName)) {
+            user.setResponsibleEntity(null);
+        } else if (ROLE_OFFICER.equals(roleName) && user.getResponsibleEntity() == null) {
+            throw new BadRequestException(
+                    "O campo 'responsibleId' é obrigatório para utilizadores de entidade");
+        }
+
         return userRepository.save(user);
     }
 
     @Transactional
     public void changePassword(Long id, ChangePasswordRequest request) {
         User user = findUser(id);
-        String newPassword = requiredText(request.newPassword(), "newPassword", 72);
+        String newPassword = validPassword(request.newPassword());
         user.setPassword(passwordEncoder.encode(newPassword));
     }
 
@@ -143,10 +189,47 @@ public class UserService {
                 .orElseThrow(() -> new BadRequestException("Role não encontrada: " + roleId));
     }
 
+    private static String normalizedRoleName(Role role) {
+        if (role == null || role.getName() == null) {
+            return "";
+        }
+        return role.getName().trim().toUpperCase(Locale.ROOT);
+    }
+
+    private ResponsibleEntity resolveResponsibleEntity(Role role, Long responsibleId) {
+        String roleName = normalizedRoleName(role);
+        if (ROLE_CITIZEN.equals(roleName)) {
+            return null;
+        }
+        if (responsibleId == null) {
+            if (ROLE_OFFICER.equals(roleName)) {
+                throw new BadRequestException(
+                        "O campo 'responsibleId' é obrigatório para utilizadores de entidade");
+            }
+            return null;
+        }
+        return findResponsibleEntity(responsibleId);
+    }
+
     private ResponsibleEntity findResponsibleEntity(Long responsibleId) {
         return responsibleEntityRepository.findById(responsibleId)
                 .orElseThrow(() -> new BadRequestException(
                         "Entidade responsável não encontrada: " + responsibleId));
+    }
+
+    private static String validPassword(String value) {
+        if (value == null || value.isBlank()) {
+            throw new BadRequestException("O campo 'password' é obrigatório");
+        }
+        if (value.length() > PASSWORD_MAX_LENGTH) {
+            throw new BadRequestException(
+                    "O campo 'password' deve ter no máximo " + PASSWORD_MAX_LENGTH + " caracteres");
+        }
+        if (value.length() < PASSWORD_MIN_LENGTH) {
+            throw new BadRequestException(
+                    "O campo 'password' deve ter pelo menos " + PASSWORD_MIN_LENGTH + " caracteres");
+        }
+        return value;
     }
 
     private static String validEmail(String value) {

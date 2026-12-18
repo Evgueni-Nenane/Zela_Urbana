@@ -25,20 +25,24 @@ import org.springframework.web.bind.annotation.RestController;
 import mz.co.zelaurbana.config.security.SessionTokenResolver;
 import mz.co.zelaurbana.dto.LoginRequest;
 import mz.co.zelaurbana.dto.LoginResponse;
+import mz.co.zelaurbana.dto.RegisterRequest;
 import mz.co.zelaurbana.dto.SessionInfoResponse;
 import mz.co.zelaurbana.dto.UserResponse;
 import mz.co.zelaurbana.entity.Session;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.AuthService;
+import mz.co.zelaurbana.service.UserService;
 
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
 
     private final AuthService authService;
+    private final UserService userService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, UserService userService) {
         this.authService = authService;
+        this.userService = userService;
     }
 
     @PostMapping("/login")
@@ -67,6 +71,27 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("code", 401, "msg", exception.getMessage()));
         }
+    }
+
+    @PostMapping("/register")
+    public ResponseEntity<?> register(@RequestBody(required = false) RegisterRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+
+        if (request == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "Dados de registo obrigatórios"));
+        }
+
+        userService.registerCitizen(request);
+        Session session = authService.login(request.email(), request.password());
+        writeSessionCookie(httpRequest, httpResponse, session);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(new LoginResponse(
+                session.getToken(),
+                session.getStartTime().toString(),
+                session.getExpirationTime().toString(),
+                UserResponse.from(session.getUser())));
     }
 
     @PostMapping("/logout")

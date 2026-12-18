@@ -49,7 +49,7 @@ public class User implements Serializable {
     private Role role;
     
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "responsibleId", nullable = false)
+    @JoinColumn(name = "responsibleId")
     private ResponsibleEntity responsibleEntity;
 
     @OneToMany(mappedBy = "user")

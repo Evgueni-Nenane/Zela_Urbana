@@ -1,3 +1,6 @@
-./src/resources/application.properties
 ./src/test/
-.target/
+./target/
+./.github/
+./.idea/
+./.vscode/
+./docs/

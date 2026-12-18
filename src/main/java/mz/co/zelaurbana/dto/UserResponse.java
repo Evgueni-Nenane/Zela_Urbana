@@ -13,6 +13,7 @@ public record UserResponse(
         String role,
         Long roleId,
         Long responsibleId,
+        String responsibleName,
         boolean active) {
 
     public static UserResponse from(User user) {
@@ -28,6 +29,7 @@ public record UserResponse(
                 role != null ? role.getName() : null,
                 role != null ? role.getRoleId() : null,
                 responsible != null ? responsible.getResponsibleId() : null,
+                responsible != null ? responsible.getName() : null,
                 user.isActive());
     }
 }
