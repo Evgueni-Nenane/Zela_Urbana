@@ -11,8 +11,8 @@ mz/co/zelaurbana/repository/UserRepository.class
 mz/co/zelaurbana/dto/RegisterRequest.class
 mz/co/zelaurbana/dto/RoleResponse.class
 mz/co/zelaurbana/exception/ConflictException.class
-mz/co/zelaurbana/ZelaUrbanaApplication.class
 mz/co/zelaurbana/controller/AuthController.class
+mz/co/zelaurbana/ZelaUrbanaApplication.class
 mz/co/zelaurbana/controller/ResponsibleEntityController.class
 mz/co/zelaurbana/repository/CategoryRepository.class
 mz/co/zelaurbana/controller/UserController.class
