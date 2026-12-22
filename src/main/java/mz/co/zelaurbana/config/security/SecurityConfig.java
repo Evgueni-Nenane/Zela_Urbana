@@ -72,7 +72,7 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/login", "/auth/register", "/auth/logout", "/css/**", "/js/**", "/error").permitAll()
+                .requestMatchers("/auth/login", "/auth/register", "/auth/recover", "/auth/recover/verify", "/auth/recover/reset-password","/auth/logout", "/css/**", "/js/**", "/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/categories", "/categories/**").authenticated()
                 .requestMatchers("/categories/**").hasRole("ADMIN")
                 .requestMatchers("/users/**").hasRole("ADMIN")

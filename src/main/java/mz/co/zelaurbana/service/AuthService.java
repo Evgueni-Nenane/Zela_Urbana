@@ -2,6 +2,7 @@ package mz.co.zelaurbana.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -20,8 +21,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final SessionService sessionService;
 
-    public AuthService(UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
             SessionService sessionService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;

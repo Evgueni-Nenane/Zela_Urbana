@@ -61,6 +61,9 @@ public class UserService {
         return findUser(id);
     }
 
+    @Transactional(readOnly = true)
+    public User getUserByEmail(String email) {return userRepository.findByEmail(email).get();}
+
     @Transactional
     public User createUser(CreateUserRequest request) {
         String name = requiredText(request.name(), "name", 45);
@@ -99,7 +102,7 @@ public class UserService {
         String name = requiredText(request.name(), "name", 45);
         String lastname = requiredText(request.lastname(), "lastname", 45);
         String email = validEmail(request.email());
-        String contact = requiredText(request.contact(), "contact", 10);
+        String contact = requiredText(request.contact(), "contact", 9);
         String password = validPassword(request.password());
 
         if (userRepository.existsByEmail(email)) {

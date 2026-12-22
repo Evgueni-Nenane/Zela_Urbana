@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verificação de conta | Zela Urbana</title>
+</head>
+
+<body style="
+    margin: 0;
+    padding: 0;
+    background-color: #f3f5f7;
+    font-family: Arial, Helvetica, sans-serif;
+">
+
+<!-- Main Container -->
+<table
+        width="100%"
+        cellpadding="0"
+        cellspacing="0"
+        border="0"
+        style="
+            background-color: #f3f5f7;
+            padding: 40px 15px;
+        "
+>
+    <tr>
+        <td align="center">
+
+            <!-- Email Content -->
+            <table
+                    width="100%"
+                    cellpadding="0"
+                    cellspacing="0"
+                    border="0"
+                    style="
+                        max-width: 520px;
+                        background-color: #ffffff;
+                        border-radius: 10px;
+                        overflow: hidden;
+                    "
+            >
+
+                <!-- Header -->
+                <tr>
+                    <td
+                            align="center"
+                            style="
+                                background-color: #166534;
+                                padding: 25px;
+                                text-align: center;
+                            "
+                    >
+                        <h1 style="
+                                margin: 0;
+                                color: #ffffff;
+                                font-size: 24px;
+                                letter-spacing: 1px;
+                            ">
+                            ZELA URBANA
+                        </h1>
+
+                        <p style="
+                                margin: 8px 0 0;
+                                color: #dcfce7;
+                                font-size: 12px;
+                            ">
+                            Monitoria e gestão urbana
+                        </p>
+                    </td>
+                </tr>
+
+                <!-- Main Content -->
+                <tr>
+                    <td style="padding: 35px 30px;">
+
+                        <h2 style="
+                                margin: 0 0 15px;
+                                color: #1f2937;
+                                font-size: 21px;
+                            ">
+                            Verificação de email
+                        </h2>
+
+                        <p style="
+                                color: #4b5563;
+                                font-size: 14px;
+                                line-height: 1.7;
+                            ">
+                            Olá,
+                        </p>
+
+                        <p style="
+                                color: #4b5563;
+                                font-size: 14px;
+                                line-height: 1.7;
+                            ">
+                            Recebemos uma solicitação para verificar
+                            o seu endereço de email. Utilize o código
+                            abaixo para continuar:
+                        </p>
+
+                        <!-- Verification Code -->
+                        <table
+                                width="100%"
+                                cellpadding="0"
+                                cellspacing="0"
+                                border="0"
+                        >
+                            <tr>
+                                <td
+                                        align="center"
+                                        style="
+                                            padding: 25px 10px;
+                                            background-color: #f0fdf4;
+                                            border: 1px solid #bbf7d0;
+                                            border-radius: 8px;
+                                        "
+                                >
+                                        <span style="
+                                            color: #166534;
+                                            font-size: 34px;
+                                            font-weight: bold;
+                                            letter-spacing: 9px;
+                                        ">
+                                            {{verificationCode}}
+                                        </span>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <p style="
+                                margin-top: 25px;
+                                color: #4b5563;
+                                font-size: 14px;
+                                line-height: 1.7;
+                            ">
+                            Este código é válido durante
+                            <strong>{{expirationMinutes}} minutos</strong>.
+                            Por motivos de segurança, não partilhe
+                            este código com ninguém.
+                        </p>
+
+                        <p style="
+                                color: #6b7280;
+                                font-size: 13px;
+                                line-height: 1.6;
+                            ">
+                            Se não solicitou esta verificação,
+                            ignore este email. A sua conta permanecerá
+                            protegida.
+                        </p>
+
+                    </td>
+                </tr>
+
+                <!-- Footer -->
+                <tr>
+                    <td
+                            align="center"
+                            style="
+                                padding: 20px 30px;
+                                background-color: #f9fafb;
+                                border-top: 1px solid #e5e7eb;
+                                text-align: center;
+                            "
+                    >
+                        <p style="
+                                margin: 0;
+                                color: #6b7280;
+                                font-size: 12px;
+                            ">
+                            © 2026 Zela Urbana.
+                            Todos os direitos reservados.
+                        </p>
+
+                        <p style="
+                                margin: 8px 0 0;
+                                color: #9ca3af;
+                                font-size: 11px;
+                            ">
+                            Esta é uma mensagem automática.
+                            Por favor, não responda.
+                        </p>
+                    </td>
+                </tr>
+
+            </table>
+            <!-- End Email Content -->
+
+        </td>
+    </tr>
+</table>
+<!-- End Main Container -->
+
+</body>
+</html>

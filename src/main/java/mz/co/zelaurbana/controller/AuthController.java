@@ -7,7 +7,9 @@ import java.util.Map;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
+import mz.co.zelaurbana.dto.*;
+import mz.co.zelaurbana.entity.Recover;
+import mz.co.zelaurbana.service.RecoverService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -23,11 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import mz.co.zelaurbana.config.security.SessionTokenResolver;
-import mz.co.zelaurbana.dto.LoginRequest;
-import mz.co.zelaurbana.dto.LoginResponse;
-import mz.co.zelaurbana.dto.RegisterRequest;
-import mz.co.zelaurbana.dto.SessionInfoResponse;
-import mz.co.zelaurbana.dto.UserResponse;
 import mz.co.zelaurbana.entity.Session;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.AuthService;
@@ -39,10 +36,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final RecoverService recoverService;
 
-    public AuthController(AuthService authService, UserService userService) {
+    public AuthController(AuthService authService, UserService userService, RecoverService recoverService) {
         this.authService = authService;
         this.userService = userService;
+        this.recoverService = recoverService;
     }
 
     @PostMapping("/login")
@@ -92,6 +91,54 @@ public class AuthController {
                 session.getStartTime().toString(),
                 session.getExpirationTime().toString(),
                 UserResponse.from(session.getUser())));
+    }
+
+    @PostMapping("/recover")
+    public ResponseEntity<?> recoverAccess(@RequestBody RecoverRequest request) throws Exception {
+        if (request == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "Email é obrigatório"));
+        }
+        String email = recoverService.recoverAcess(request.email());
+
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(RecoverResponse.from(email));
+    }
+
+    @PostMapping("/recover/verify")
+    public ResponseEntity<?> recoverAccessVerify(@RequestBody RecoverVerifyRequest request) throws Exception {
+        if (request == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "E-mail e o código são obrigatórios"));
+        }
+
+        Recover valid = recoverService.validateCode(request.email(), request.code());
+
+        if (valid == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "Código de recuperação inválido"));
+        }
+
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(RecoverVerifyResponse.from(request.email(), request.code()));
+    }
+
+    @PostMapping("/recover/reset-password")
+    public ResponseEntity<?> changePassword(@RequestBody RecoverPasswordRequest request) throws Exception {
+        if (request == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "E-mail, o código e a nova password são obrigatórios"));
+        }
+
+        Recover valid = recoverService.validateCode(request.email(), request.code());
+
+        if (valid == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", 400, "msg", "Código de recuperação inválido"));
+        }
+
+        User user = userService.getUserByEmail(request.email());
+        userService.changePassword(user.getUserId(), new ChangePasswordRequest(request.newPassword()));
+
+        return ResponseEntity.ok(Map.of("code", 200, "msg", "Password alterada"));
     }
 
     @PostMapping("/logout")
