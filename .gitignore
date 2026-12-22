@@ -1,7 +1,8 @@
-./src/test/
-./target/
-./.github/
-./.idea/
-./.vscode/
-./docs/
+/src/test/
+/target/
+/.github/
+/.idea/
+/.vscode/
+/docs/
 .env
+*.iml
