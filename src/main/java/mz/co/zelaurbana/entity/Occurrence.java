@@ -22,8 +22,7 @@ import lombok.Setter;
 public class Occurrence implements Serializable {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long occurrenceId;
+    private String occurrenceId;
 
     @Column(nullable = false, length = 150)
     private String title;
@@ -31,8 +30,11 @@ public class Occurrence implements Serializable {
     @Column(nullable = false, length = Length.LONG32)
     private String description;
 
+    @Column(length = 150)
+    private String street;
+
     @Column(columnDefinition = "geography(Point, 4326)", nullable = false)
-    private Point coordenate;
+    private Point coordinate;
 
     @Column(nullable = false)
     public OccurrenceStatus status;
@@ -52,11 +54,11 @@ public class Occurrence implements Serializable {
 
     @Transient  
     public double getLatitude() {
-        return coordenate != null ? coordenate.getY() : 0;
+        return coordinate != null ? coordinate.getY() : 0;
     }
 
     @Transient
     public double getLongitude() {
-        return coordenate !=null ? coordenate.getX() : 0;
+        return coordinate !=null ? coordinate.getX() : 0;
     }
 }
