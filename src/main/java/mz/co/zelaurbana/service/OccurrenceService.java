@@ -1,23 +1,29 @@
 package mz.co.zelaurbana.service;
 
-import mz.co.zelaurbana.dto.CreateOccurrenceRequest;
-import mz.co.zelaurbana.dto.UpdateOccurrenceRequest;
-import mz.co.zelaurbana.entity.Category;
-import mz.co.zelaurbana.entity.Occurrence;
-import mz.co.zelaurbana.entity.OccurrenceStatus;
-import mz.co.zelaurbana.exception.BadRequestException;
-import mz.co.zelaurbana.exception.ResourceNotFoundException;
-import mz.co.zelaurbana.repository.OccurrenceRepository;
-import org.locationtech.jts.geom.*;
-import org.locationtech.jts.geom.Point;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
+
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.Point;
+import org.locationtech.jts.geom.PrecisionModel;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import mz.co.zelaurbana.config.security.Permissions;
+import mz.co.zelaurbana.dto.CreateOccurrenceRequest;
+import mz.co.zelaurbana.dto.UpdateOccurrenceRequest;
+import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
+import mz.co.zelaurbana.entity.Category;
+import mz.co.zelaurbana.entity.Occurrence;
+import mz.co.zelaurbana.entity.OccurrenceStatus;
+import mz.co.zelaurbana.entity.User;
+import mz.co.zelaurbana.exception.BadRequestException;
+import mz.co.zelaurbana.exception.ForbiddenException;
+import mz.co.zelaurbana.exception.ResourceNotFoundException;
+import mz.co.zelaurbana.repository.OccurrenceRepository;
 
 @Service
 public class OccurrenceService {
@@ -29,29 +35,46 @@ public class OccurrenceService {
     private final OccurrenceRepository occurrenceRepository;
     private final CategoryService categoryService;
     private final LocationResolutionService locationResolutionService;
+    private final OccurrenceAssignmentService assignmentService;
+    private final AccessService accessService;
 
-    public OccurrenceService(
-            OccurrenceRepository occurrenceRepository,
+    public OccurrenceService(OccurrenceRepository occurrenceRepository,
             CategoryService categoryService,
-            LocationResolutionService locationResolutionService
-    ) {
+            LocationResolutionService locationResolutionService,
+            OccurrenceAssignmentService assignmentService,
+            AccessService accessService) {
         this.occurrenceRepository = occurrenceRepository;
         this.categoryService = categoryService;
         this.locationResolutionService = locationResolutionService;
+        this.assignmentService = assignmentService;
+        this.accessService = accessService;
     }
 
     @Transactional(readOnly = true)
-    public List<Occurrence> getAllOccurrences() {
-        return occurrenceRepository.findAll();
+    public List<Occurrence> getAllOccurrences(Long actorId) {
+        User actor = accessService.findActor(actorId);
+        if (!accessService.hasOccurrenceVisibilityScope(actor)) {
+            throw new ForbiddenException("Sem permissão para consultar ocorrências");
+        }
+        return occurrenceRepository.findAll().stream()
+                .filter(occurrence -> accessService.canViewOccurrence(actor, occurrence))
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public Occurrence getById(String occurrenceId) {
-        return findOccurrence(occurrenceId);
+    public Occurrence getById(Long actorId, String occurrenceId) {
+        User actor = accessService.findActor(actorId);
+        Occurrence occurrence = findOccurrence(occurrenceId);
+        accessService.requireCanViewOccurrence(actor, occurrence);
+        return occurrence;
     }
 
     @Transactional
-    public Occurrence createOccurrence(CreateOccurrenceRequest request) {
+    public Occurrence createOccurrence(Long actorId, CreateOccurrenceRequest request) {
+        accessService.findActor(actorId);
+        if (request == null) {
+            throw new BadRequestException("Dados da ocorrência são obrigatórios");
+        }
         String title = requiredText(request.title(), "title", TITLE_MAX_LENGTH);
         String description = requiredText(request.description(), "description");
         String street = optionalText(request.street(), "street", STREET_MAX_LENGTH);
@@ -64,39 +87,51 @@ public class OccurrenceService {
 
         LocationResolutionService.ResolvedLocation location =
                 locationResolutionService.resolve(latitude, longitude);
-
-        String occurrenceId = generateId();
-        Point coordinate = coordinate(longitude, latitude);
-        LocalDateTime registrationDate = LocalDateTime.now();
         Category category = categoryService.getCategoryById(request.categoryId());
 
-        Occurrence occurrence = new Occurrence(
-                occurrenceId,
-                title,
-                description,
-                street,
-                coordinate,
-                OccurrenceStatus.PENDING,
-                registrationDate,
-                null,
-                category,
-                location.province(),
-                location.district(),
-                location.neighborhood(),
-                location.administrativePost(),
-                new ArrayList<>()
-        );
+        Occurrence occurrence = new Occurrence();
+        occurrence.setOccurrenceId(generateId());
+        occurrence.setTitle(title);
+        occurrence.setDescription(description);
+        occurrence.setStreet(street);
+        occurrence.setCoordinate(coordinate(longitude, latitude));
+        occurrence.setStatus(OccurrenceStatus.PENDING);
+        occurrence.setRegistrationDate(LocalDateTime.now());
+        occurrence.setCategory(category);
+        occurrence.setProvince(location.province());
+        occurrence.setDistrict(location.district());
+        occurrence.setNeighborhood(location.neighborhood());
+        occurrence.setAdministrativePost(location.administrativePost());
+        occurrence = occurrenceRepository.save(occurrence);
 
-        return occurrenceRepository.save(occurrence);
+        assignmentService.autoDistribute(occurrence);
+        return occurrence;
     }
 
     @Transactional
-    public Occurrence updateOccurrence(String occurrenceId, UpdateOccurrenceRequest request) {
+    public Occurrence updateOccurrence(Long actorId, String occurrenceId, UpdateOccurrenceRequest request) {
+        User actor = accessService.findActor(actorId);
         Occurrence occurrence = findOccurrence(occurrenceId);
         if (request == null) {
             throw new BadRequestException("Dados da ocorrência são obrigatórios");
         }
 
+        boolean hasDetails = request.title() != null || request.description() != null
+                || request.street() != null || request.categoryId() != null
+                || request.latitude() != null || request.longitude() != null;
+        if (!hasDetails) {
+            if (request.status() == null) {
+                throw new BadRequestException("Nenhum campo para actualizar");
+            }
+            return assignmentService.changeStatus(actor, occurrence, request.status(), null);
+        }
+
+        if (!accessService.hasPermission(actor, Permissions.MANAGE_OCCURRENCES)) {
+            throw new ForbiddenException("Sem permissão para editar os detalhes da ocorrência");
+        }
+
+        boolean categoryChanged = false;
+        boolean locationChanged = false;
         if (request.title() != null) {
             occurrence.setTitle(requiredText(request.title(), "title", TITLE_MAX_LENGTH));
         }
@@ -106,8 +141,10 @@ public class OccurrenceService {
         if (request.street() != null) {
             occurrence.setStreet(optionalText(request.street(), "street", STREET_MAX_LENGTH));
         }
-        if (request.categoryId() != null) {
+        if (request.categoryId() != null
+                && !request.categoryId().equals(occurrence.getCategory().getCategoryId())) {
             occurrence.setCategory(categoryService.getCategoryById(request.categoryId()));
+            categoryChanged = true;
         }
         if (request.latitude() != null || request.longitude() != null) {
             if (request.latitude() == null || request.longitude() == null) {
@@ -121,18 +158,24 @@ public class OccurrenceService {
             occurrence.setDistrict(location.district());
             occurrence.setNeighborhood(location.neighborhood());
             occurrence.setAdministrativePost(location.administrativePost());
+            locationChanged = true;
         }
-        if (request.status() != null) {
-            occurrence.setStatus(request.status());
+        if (request.status() != null && request.status() != occurrence.getStatus()) {
+            assignmentService.changeStatus(actor, occurrence, request.status(), null);
+        }
+
+        if (locationChanged || categoryChanged) {
+            assignmentService.reevaluateAfterDetailsChange(occurrence, actor, locationChanged);
         }
         occurrence.setLastUpdateDate(LocalDateTime.now());
-
         return occurrenceRepository.save(occurrence);
     }
 
     @Transactional
-    public void deleteOccurrence(String occurrenceId) {
+    public void deleteOccurrence(Long actorId, String occurrenceId) {
+        accessService.requirePermission(actorId, Permissions.MANAGE_OCCURRENCES);
         Occurrence occurrence = findOccurrence(occurrenceId);
+        assignmentService.deleteHistory(occurrenceId);
         occurrenceRepository.delete(occurrence);
     }
 

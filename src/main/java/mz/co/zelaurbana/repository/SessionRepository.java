@@ -22,6 +22,8 @@ public interface SessionRepository extends JpaRepository<Session, Long> {
             join fetch s.user u
             left join fetch u.role
             left join fetch u.responsibleEntity
+            left join fetch u.derivation
+            left join fetch u.team
             where s.token = :token
             """)
     Optional<Session> findByTokenWithUser(@Param("token") String token);

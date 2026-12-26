@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -73,12 +72,6 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/auth/login", "/auth/register", "/auth/recover", "/auth/recover/verify", "/auth/recover/reset-password","/auth/logout", "/css/**", "/js/**", "/error").permitAll()
-                .requestMatchers(HttpMethod.GET, "/categories", "/categories/**").authenticated()
-                .requestMatchers("/categories/**").hasRole("ADMIN")
-                .requestMatchers("/users/**").hasRole("ADMIN")
-                .requestMatchers("/roles/**").hasRole("ADMIN")
-                .requestMatchers("/responsible-entities/**").hasRole("ADMIN")
-                .requestMatchers("/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

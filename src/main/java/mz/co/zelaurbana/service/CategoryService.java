@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.CreateCategoryRequest;
 import mz.co.zelaurbana.dto.UpdateCategoryRequest;
 import mz.co.zelaurbana.entity.Category;
@@ -19,9 +20,11 @@ public class CategoryService {
     private static final int DESCRIPTION_MAX_LENGTH = 255;
 
     private final CategoryRepository categoryRepository;
+    private final AccessService accessService;
 
-    public CategoryService(CategoryRepository categoryRepository) {
+    public CategoryService(CategoryRepository categoryRepository, AccessService accessService) {
         this.categoryRepository = categoryRepository;
+        this.accessService = accessService;
     }
 
     @Transactional(readOnly = true)
@@ -35,7 +38,11 @@ public class CategoryService {
     }
 
     @Transactional
-    public Category createCategory(CreateCategoryRequest request) {
+    public Category createCategory(Long actorId, CreateCategoryRequest request) {
+        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
+        if (request == null) {
+            throw new BadRequestException("Dados da categoria são obrigatórios");
+        }
         Category category = new Category();
         category.setName(requiredText(request.name(), "name", NAME_MAX_LENGTH));
         category.setDescription(requiredText(request.description(), "description", DESCRIPTION_MAX_LENGTH));
@@ -44,7 +51,11 @@ public class CategoryService {
     }
 
     @Transactional
-    public Category updateCategory(Long id, UpdateCategoryRequest request) {
+    public Category updateCategory(Long actorId, Long id, UpdateCategoryRequest request) {
+        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
+        if (request == null) {
+            throw new BadRequestException("Dados da categoria são obrigatórios");
+        }
         Category category = findCategory(id);
 
         if (request.name() != null) {
@@ -58,7 +69,8 @@ public class CategoryService {
     }
 
     @Transactional
-    public void deleteCategory(Long id) {
+    public void deleteCategory(Long actorId, Long id) {
+        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
         Category category = findCategory(id);
         categoryRepository.delete(category);
     }

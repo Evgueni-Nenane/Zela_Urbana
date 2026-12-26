@@ -1,0 +1,10 @@
+package mz.co.zelaurbana.entity;
+
+public enum RefusalReason {
+    INSUFFICIENT_HUMAN_RESOURCES,
+    LACK_EQUIPMENT,
+    TECHNICAL_LIMITATION,
+    INCOMPATIBLE_COMPETENCIES,
+    TERRITORIAL_IMPOSSIBILITY,
+    OTHER
+}

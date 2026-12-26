@@ -27,7 +27,14 @@ public record OccurrenceResponse(
         String administrativePostName,
         Long neighborhoodId,
         String neighborhoodName,
-        List<String> urls
+        List<String> urls,
+        Long responsibleEntityId,
+        String responsibleEntityName,
+        Long derivationId,
+        String derivationName,
+        Long teamId,
+        String teamName,
+        String routingIssue
 ){
 
     public static OccurrenceResponse from(Occurrence occurrence) {
@@ -55,7 +62,14 @@ public record OccurrenceResponse(
                 occurrence.getNeighborhood() == null ? null : occurrence.getNeighborhood().getName(),
                 occurrence.getEvidences() == null ? List.of()
                         : occurrence.getEvidences().stream()
-                        .map(Evidence::getFileUrl).toList()
+                        .map(Evidence::getFileUrl).toList(),
+                occurrence.getResponsibleEntity() == null ? null : occurrence.getResponsibleEntity().getResponsibleId(),
+                occurrence.getResponsibleEntity() == null ? null : occurrence.getResponsibleEntity().getName(),
+                occurrence.getDerivation() == null ? null : occurrence.getDerivation().getDerivationId(),
+                occurrence.getDerivation() == null ? null : occurrence.getDerivation().getName(),
+                occurrence.getTeam() == null ? null : occurrence.getTeam().getTeamId(),
+                occurrence.getTeam() == null ? null : occurrence.getTeam().getName(),
+                occurrence.getRoutingIssue() == null ? null : occurrence.getRoutingIssue().name()
         );
     }
 }

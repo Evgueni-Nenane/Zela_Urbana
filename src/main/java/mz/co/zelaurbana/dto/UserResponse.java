@@ -14,6 +14,10 @@ public record UserResponse(
         Long roleId,
         Long responsibleId,
         String responsibleName,
+        Long derivationId,
+        String derivationName,
+        Long teamId,
+        String teamName,
         boolean active) {
 
     public static UserResponse from(User user) {
@@ -30,6 +34,10 @@ public record UserResponse(
                 role != null ? role.getRoleId() : null,
                 responsible != null ? responsible.getResponsibleId() : null,
                 responsible != null ? responsible.getName() : null,
+                user.getDerivation() != null ? user.getDerivation().getDerivationId() : null,
+                user.getDerivation() != null ? user.getDerivation().getName() : null,
+                user.getTeam() != null ? user.getTeam().getTeamId() : null,
+                user.getTeam() != null ? user.getTeam().getName() : null,
                 user.isActive());
     }
 }

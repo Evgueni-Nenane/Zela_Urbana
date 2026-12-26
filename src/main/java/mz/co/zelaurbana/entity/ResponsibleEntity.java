@@ -2,7 +2,9 @@ package mz.co.zelaurbana.entity;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -10,14 +12,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-
 @Entity
 @NoArgsConstructor
 @AllArgsConstructor
 @Getter
 @Setter
 public class ResponsibleEntity implements Serializable {
-    
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long responsibleId;
@@ -31,10 +32,17 @@ public class ResponsibleEntity implements Serializable {
     @Column(nullable = false, length = 100)
     private String email;
 
-    @OneToMany(mappedBy = "responsibleEntity", cascade = CascadeType.ALL)
-    private List<User> users = new ArrayList<>();
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "head_user_id", nullable = false, unique = true)
+    private User headUser;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "categoryId", nullable = false)
-    private Category category;
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "entity_category",
+            joinColumns = @JoinColumn(name = "responsible_id"),
+            inverseJoinColumns = @JoinColumn(name = "category_id"))
+    private Set<Category> categories = new HashSet<>();
+
+    @OneToMany(mappedBy = "responsibleEntity")
+    private List<User> users = new ArrayList<>();
 }

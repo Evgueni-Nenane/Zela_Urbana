@@ -31,6 +31,10 @@ public class StatusHistory implements Serializable {
 
     private LocalDateTime changeDate;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "changed_by")
+    private User changedBy;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "occurrence_id", nullable = false)
     private Occurrence occurrence;

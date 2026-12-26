@@ -1,0 +1,262 @@
+package mz.co.zelaurbana.service;
+
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import mz.co.zelaurbana.config.security.Permissions;
+import mz.co.zelaurbana.dto.DerivationRequest;
+import mz.co.zelaurbana.dto.DerivationResponse;
+import mz.co.zelaurbana.dto.ScopeRequest;
+import mz.co.zelaurbana.dto.ScopeResponse;
+import mz.co.zelaurbana.entity.Derivation;
+import mz.co.zelaurbana.entity.DerivationScope;
+import mz.co.zelaurbana.entity.EntityScope;
+import mz.co.zelaurbana.entity.ResponsibleEntity;
+import mz.co.zelaurbana.entity.User;
+import mz.co.zelaurbana.exception.BadRequestException;
+import mz.co.zelaurbana.exception.ConflictException;
+import mz.co.zelaurbana.exception.ForbiddenException;
+import mz.co.zelaurbana.exception.ResourceNotFoundException;
+import mz.co.zelaurbana.repository.DerivationRepository;
+import mz.co.zelaurbana.repository.DerivationScopeRepository;
+import mz.co.zelaurbana.repository.EntityScopeRepository;
+import mz.co.zelaurbana.repository.OccurrenceRepository;
+import mz.co.zelaurbana.repository.OperationalTeamRepository;
+import mz.co.zelaurbana.repository.ResponsibleEntityRepository;
+import mz.co.zelaurbana.repository.UserRepository;
+
+@Service
+public class DerivationService {
+
+    private final DerivationRepository derivationRepository;
+    private final DerivationScopeRepository derivationScopeRepository;
+    private final EntityScopeRepository entityScopeRepository;
+    private final ResponsibleEntityRepository responsibleEntityRepository;
+    private final OperationalTeamRepository operationalTeamRepository;
+    private final UserRepository userRepository;
+    private final OccurrenceRepository occurrenceRepository;
+    private final TerritoryService territoryService;
+    private final AccessService accessService;
+
+    public DerivationService(DerivationRepository derivationRepository,
+            DerivationScopeRepository derivationScopeRepository,
+            EntityScopeRepository entityScopeRepository,
+            ResponsibleEntityRepository responsibleEntityRepository,
+            OperationalTeamRepository operationalTeamRepository,
+            UserRepository userRepository,
+            OccurrenceRepository occurrenceRepository,
+            TerritoryService territoryService,
+            AccessService accessService) {
+        this.derivationRepository = derivationRepository;
+        this.derivationScopeRepository = derivationScopeRepository;
+        this.entityScopeRepository = entityScopeRepository;
+        this.responsibleEntityRepository = responsibleEntityRepository;
+        this.operationalTeamRepository = operationalTeamRepository;
+        this.userRepository = userRepository;
+        this.occurrenceRepository = occurrenceRepository;
+        this.territoryService = territoryService;
+        this.accessService = accessService;
+    }
+
+    @Transactional(readOnly = true)
+    public List<DerivationResponse> listByEntity(Long actorId, Long entityId) {
+        User actor = accessService.findActor(actorId);
+        ResponsibleEntity entity = findEntity(entityId);
+        boolean canSee = accessService.hasPermission(actor, Permissions.MANAGE_ENTITIES)
+                || accessService.isEntityHead(actor, entity)
+                || (actor.getResponsibleEntity() != null
+                        && actor.getResponsibleEntity().getResponsibleId().equals(entityId));
+        if (!canSee) {
+            throw new ForbiddenException("Sem permissão para consultar a estrutura desta entidade");
+        }
+        return derivationRepository.findByResponsibleEntity_ResponsibleId(entityId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public DerivationResponse create(Long actorId, Long entityId, DerivationRequest request) {
+        User actor = accessService.findActor(actorId);
+        ResponsibleEntity entity = findEntity(entityId);
+        accessService.requireEntityHead(actor, entity);
+        if (request == null) {
+            throw new BadRequestException("Dados da derivação são obrigatórios");
+        }
+
+        Derivation derivation = new Derivation();
+        derivation.setResponsibleEntity(entity);
+        derivation.setName(requiredText(request.name(), "name", 150));
+        derivation.setDescription(optionalText(request.description(), 255));
+        if (request.parentDerivationId() != null) {
+            Derivation parent = findDerivation(request.parentDerivationId());
+            if (!parent.getResponsibleEntity().getResponsibleId().equals(entityId)) {
+                throw new BadRequestException("A derivação superior deve pertencer à mesma entidade");
+            }
+            derivation.setParentDerivation(parent);
+        }
+        return toResponse(derivationRepository.save(derivation));
+    }
+
+    @Transactional
+    public DerivationResponse update(Long actorId, Long derivationId, DerivationRequest request) {
+        User actor = accessService.findActor(actorId);
+        Derivation derivation = findDerivation(derivationId);
+        accessService.requireEntityHead(actor, derivation.getResponsibleEntity());
+        if (request == null) {
+            throw new BadRequestException("Dados da derivação são obrigatórios");
+        }
+        if (request.name() != null) {
+            derivation.setName(requiredText(request.name(), "name", 150));
+        }
+        if (request.description() != null) {
+            derivation.setDescription(optionalText(request.description(), 255));
+        }
+        if (request.parentDerivationId() != null) {
+            Derivation parent = findDerivation(request.parentDerivationId());
+            if (!parent.getResponsibleEntity().getResponsibleId()
+                    .equals(derivation.getResponsibleEntity().getResponsibleId())) {
+                throw new BadRequestException("A derivação superior deve pertencer à mesma entidade");
+            }
+            ensureNoCycle(derivation, parent);
+            derivation.setParentDerivation(parent);
+        }
+        return toResponse(derivationRepository.save(derivation));
+    }
+
+    @Transactional
+    public void delete(Long actorId, Long derivationId) {
+        User actor = accessService.findActor(actorId);
+        Derivation derivation = findDerivation(derivationId);
+        accessService.requireEntityHead(actor, derivation.getResponsibleEntity());
+        if (derivationRepository.existsByParentDerivation_DerivationId(derivationId)) {
+            throw new ConflictException("A derivação possui sub-derivações");
+        }
+        if (!operationalTeamRepository.findByDerivation_DerivationId(derivationId).isEmpty()) {
+            throw new ConflictException("A derivação possui equipas");
+        }
+        if (userRepository.existsByDerivation_DerivationId(derivationId)) {
+            throw new ConflictException("A derivação possui utilizadores associados");
+        }
+        if (occurrenceRepository.existsByDerivation_DerivationId(derivationId)) {
+            throw new ConflictException("A derivação possui ocorrências encaminhadas");
+        }
+        derivationScopeRepository.deleteAll(
+                derivationScopeRepository.findByDerivation_DerivationId(derivationId));
+        derivationRepository.delete(derivation);
+    }
+
+    @Transactional
+    public DerivationResponse addScope(Long actorId, Long derivationId, ScopeRequest request) {
+        User actor = accessService.findActor(actorId);
+        Derivation derivation = findDerivation(derivationId);
+        ResponsibleEntity entity = derivation.getResponsibleEntity();
+        accessService.requireEntityHead(actor, entity);
+
+        TerritoryService.ResolvedTerritory territory = territoryService.resolve(request);
+        List<EntityScope> entityScopes = entityScopeRepository
+                .findByResponsibleEntity_ResponsibleId(entity.getResponsibleId());
+        boolean insideEntity = entityScopes.stream()
+                .map(territoryService::resolve)
+                .anyMatch(entityTerritory -> territoryService.isWithin(territory, entityTerritory));
+        if (!insideEntity) {
+            throw new BadRequestException(
+                    "O âmbito da derivação tem de pertencer ao âmbito territorial da entidade");
+        }
+
+        List<DerivationScope> ownScopes = derivationScopeRepository
+                .findByDerivation_DerivationId(derivationId);
+        for (DerivationScope existing : ownScopes) {
+            if (territoryService.sameTerritory(territoryService.resolve(existing), territory)) {
+                throw new ConflictException("A derivação já possui este âmbito territorial");
+            }
+        }
+
+        for (Derivation sibling : derivationRepository.findByResponsibleEntity_ResponsibleId(
+                entity.getResponsibleId())) {
+            if (sibling.getDerivationId().equals(derivationId)) {
+                continue;
+            }
+            for (DerivationScope siblingScope : derivationScopeRepository
+                    .findByDerivation_DerivationId(sibling.getDerivationId())) {
+                if (territoryService.sameTerritory(territoryService.resolve(siblingScope), territory)) {
+                    throw new ConflictException(
+                            "Já existe outra derivação da entidade com o mesmo território");
+                }
+            }
+        }
+
+        DerivationScope scope = new DerivationScope();
+        scope.setDerivation(derivation);
+        territoryService.apply(scope, territory);
+        derivationScopeRepository.save(scope);
+        return toResponse(derivation);
+    }
+
+    @Transactional
+    public DerivationResponse removeScope(Long actorId, Long derivationId, Long scopeId) {
+        User actor = accessService.findActor(actorId);
+        Derivation derivation = findDerivation(derivationId);
+        accessService.requireEntityHead(actor, derivation.getResponsibleEntity());
+        DerivationScope scope = derivationScopeRepository.findById(scopeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Âmbito da derivação não encontrado: " + scopeId));
+        if (!scope.getDerivation().getDerivationId().equals(derivationId)) {
+            throw new BadRequestException("O âmbito não pertence à derivação indicada");
+        }
+        derivationScopeRepository.delete(scope);
+        return toResponse(derivation);
+    }
+
+    private void ensureNoCycle(Derivation derivation, Derivation newParent) {
+        Derivation current = newParent;
+        while (current != null) {
+            if (current.getDerivationId().equals(derivation.getDerivationId())) {
+                throw new BadRequestException("A hierarquia de derivações não pode conter ciclos");
+            }
+            current = current.getParentDerivation();
+        }
+    }
+
+    private DerivationResponse toResponse(Derivation derivation) {
+        List<ScopeResponse> scopes = derivationScopeRepository
+                .findByDerivation_DerivationId(derivation.getDerivationId()).stream()
+                .map(territoryService::toResponse)
+                .toList();
+        return DerivationResponse.from(derivation, scopes);
+    }
+
+    Derivation findDerivation(Long derivationId) {
+        return derivationRepository.findById(derivationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Derivação não encontrada: " + derivationId));
+    }
+
+    private ResponsibleEntity findEntity(Long entityId) {
+        return responsibleEntityRepository.findById(entityId)
+                .orElseThrow(() -> new ResourceNotFoundException("Entidade responsável não encontrada: " + entityId));
+    }
+
+    private static String requiredText(String value, String field, int maxLength) {
+        if (value == null || value.isBlank()) {
+            throw new BadRequestException("O campo '" + field + "' é obrigatório");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new BadRequestException(
+                    "O campo '" + field + "' deve ter no máximo " + maxLength + " caracteres");
+        }
+        return trimmed;
+    }
+
+    private static String optionalText(String value, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new BadRequestException(
+                    "O campo 'description' deve ter no máximo " + maxLength + " caracteres");
+        }
+        return trimmed;
+    }
+}

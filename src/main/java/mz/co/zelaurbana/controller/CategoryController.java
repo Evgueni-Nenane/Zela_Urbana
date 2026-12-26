@@ -3,6 +3,7 @@ package mz.co.zelaurbana.controller;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import mz.co.zelaurbana.dto.CategoryResponse;
 import mz.co.zelaurbana.dto.CreateCategoryRequest;
 import mz.co.zelaurbana.dto.UpdateCategoryRequest;
+import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.CategoryService;
 
 @RestController
@@ -42,18 +44,24 @@ public class CategoryController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CategoryResponse create(@RequestBody CreateCategoryRequest request) {
-        return CategoryResponse.from(categoryService.createCategory(request));
+    public CategoryResponse create(@AuthenticationPrincipal User actor,
+            @RequestBody CreateCategoryRequest request) {
+        return CategoryResponse.from(categoryService.createCategory(actorId(actor), request));
     }
 
     @PutMapping("/{id}")
-    public CategoryResponse update(@PathVariable Long id, @RequestBody UpdateCategoryRequest request) {
-        return CategoryResponse.from(categoryService.updateCategory(id, request));
+    public CategoryResponse update(@AuthenticationPrincipal User actor,
+            @PathVariable Long id, @RequestBody UpdateCategoryRequest request) {
+        return CategoryResponse.from(categoryService.updateCategory(actorId(actor), id, request));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
-        categoryService.deleteCategory(id);
+    public void delete(@AuthenticationPrincipal User actor, @PathVariable Long id) {
+        categoryService.deleteCategory(actorId(actor), id);
+    }
+
+    private static Long actorId(User actor) {
+        return actor == null ? null : actor.getUserId();
     }
 }

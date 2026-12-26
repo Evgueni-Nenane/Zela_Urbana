@@ -52,12 +52,12 @@ public class EvidenceService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void createEvidences(List<MultipartFile> images, String occurrenceId) throws IOException {
+    public void createEvidences(Long actorId, List<MultipartFile> images, String occurrenceId) throws IOException {
         if (images == null || images.isEmpty()) {
             throw new BadRequestException("Nenhuma imagem recebida");
         }
 
-        Occurrence occurrence = occurrenceService.getById(occurrenceId);
+        Occurrence occurrence = occurrenceService.getById(actorId, occurrenceId);
         List<Path> written = new ArrayList<>();
         try {
             for (MultipartFile image : images) {

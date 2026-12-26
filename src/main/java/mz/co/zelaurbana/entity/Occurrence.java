@@ -65,6 +65,22 @@ public class Occurrence implements Serializable {
     @JoinColumn(name = "administrativePostId")
     private AdministrativePost administrativePost;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "responsible_entity_id")
+    private ResponsibleEntity responsibleEntity;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "derivation_id")
+    private Derivation derivation;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "team_id")
+    private OperationalTeam team;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "routing_issue", length = 40)
+    private RoutingIssue routingIssue;
+
     @OneToMany(mappedBy = "occurrence", cascade = CascadeType.ALL)
     private List<Evidence> evidences = new ArrayList<>();
 

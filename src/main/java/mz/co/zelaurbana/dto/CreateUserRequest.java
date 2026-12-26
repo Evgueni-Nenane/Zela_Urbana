@@ -8,5 +8,7 @@ public record CreateUserRequest(
         String password,
         Long roleId,
         Long responsibleId,
+        Long derivationId,
+        Long teamId,
         Boolean active) {
 }
