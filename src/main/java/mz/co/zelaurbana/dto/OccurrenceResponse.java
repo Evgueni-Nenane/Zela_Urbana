@@ -18,6 +18,15 @@ public record OccurrenceResponse(
         LocalDateTime lastUpdateDate,
         double latitude,
         double longitude,
+        Integer provinceId,
+        String provinceName,
+        Long districtId,
+        String districtName,
+        String districtType,
+        Long administrativePostId,
+        String administrativePostName,
+        Long neighborhoodId,
+        String neighborhoodName,
         List<String> urls
 ){
 
@@ -34,6 +43,16 @@ public record OccurrenceResponse(
                 occurrence.getLastUpdateDate(),
                 occurrence.getLatitude(),
                 occurrence.getLongitude(),
+                occurrence.getProvince() == null ? null : occurrence.getProvince().getProvinceId(),
+                occurrence.getProvince() == null ? null : occurrence.getProvince().getName(),
+                occurrence.getDistrict() == null ? null : occurrence.getDistrict().getDistrictId(),
+                occurrence.getDistrict() == null ? null : occurrence.getDistrict().getName(),
+                occurrence.getDistrict() == null || occurrence.getDistrict().getType() == null
+                        ? null : occurrence.getDistrict().getType().name(),
+                occurrence.getAdministrativePost() == null ? null : occurrence.getAdministrativePost().getAdministrativePostId(),
+                occurrence.getAdministrativePost() == null ? null : occurrence.getAdministrativePost().getName(),
+                occurrence.getNeighborhood() == null ? null : occurrence.getNeighborhood().getNeighborhoodId(),
+                occurrence.getNeighborhood() == null ? null : occurrence.getNeighborhood().getName(),
                 occurrence.getEvidences() == null ? List.of()
                         : occurrence.getEvidences().stream()
                         .map(Evidence::getFileUrl).toList()

@@ -28,10 +28,16 @@ public class OccurrenceService {
 
     private final OccurrenceRepository occurrenceRepository;
     private final CategoryService categoryService;
+    private final LocationResolutionService locationResolutionService;
 
-    public OccurrenceService(OccurrenceRepository occurrenceRepository, CategoryService categoryService) {
+    public OccurrenceService(
+            OccurrenceRepository occurrenceRepository,
+            CategoryService categoryService,
+            LocationResolutionService locationResolutionService
+    ) {
         this.occurrenceRepository = occurrenceRepository;
         this.categoryService = categoryService;
+        this.locationResolutionService = locationResolutionService;
     }
 
     @Transactional(readOnly = true)
@@ -56,6 +62,9 @@ public class OccurrenceService {
         double longitude = request.longitude();
         validateCoordinates(latitude, longitude);
 
+        LocationResolutionService.ResolvedLocation location =
+                locationResolutionService.resolve(latitude, longitude);
+
         String occurrenceId = generateId();
         Point coordinate = coordinate(longitude, latitude);
         LocalDateTime registrationDate = LocalDateTime.now();
@@ -71,10 +80,10 @@ public class OccurrenceService {
                 registrationDate,
                 null,
                 category,
-                null,
-                null,
-                null,
-                null,
+                location.province(),
+                location.district(),
+                location.neighborhood(),
+                location.administrativePost(),
                 new ArrayList<>()
         );
 
@@ -105,7 +114,13 @@ public class OccurrenceService {
                 throw new BadRequestException("Indique latitude e longitude");
             }
             validateCoordinates(request.latitude(), request.longitude());
+            LocationResolutionService.ResolvedLocation location =
+                    locationResolutionService.resolve(request.latitude(), request.longitude());
             occurrence.setCoordinate(coordinate(request.longitude(), request.latitude()));
+            occurrence.setProvince(location.province());
+            occurrence.setDistrict(location.district());
+            occurrence.setNeighborhood(location.neighborhood());
+            occurrence.setAdministrativePost(location.administrativePost());
         }
         if (request.status() != null) {
             occurrence.setStatus(request.status());
