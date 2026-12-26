@@ -54,7 +54,7 @@ public class OccurrenceService {
     public Occurrence createOccurrence(CreateOccurrenceRequest request) {
         String title = requiredText(request.title(), "title", TITLE_MAX_LENGTH);
         String description = requiredText(request.description(), "description");
-        String street = requiredText(request.street(), "street", STREET_MAX_LENGTH);
+        String street = optionalText(request.street(), "street", STREET_MAX_LENGTH);
         if (request.categoryId() == null) {
             throw new BadRequestException("O campo 'categoryId' é obrigatório");
         }
@@ -104,7 +104,7 @@ public class OccurrenceService {
             occurrence.setDescription(requiredText(request.description(), "description"));
         }
         if (request.street() != null) {
-            occurrence.setStreet(requiredText(request.street(), "street", STREET_MAX_LENGTH));
+            occurrence.setStreet(optionalText(request.street(), "street", STREET_MAX_LENGTH));
         }
         if (request.categoryId() != null) {
             occurrence.setCategory(categoryService.getCategoryById(request.categoryId()));
@@ -169,6 +169,18 @@ public class OccurrenceService {
 
     private static String requiredText(String value, String field, int maxLength) {
         String trimmed = requiredText(value, field);
+        if (trimmed.length() > maxLength) {
+            throw new BadRequestException(
+                    "O campo '" + field + "' deve ter no máximo " + maxLength + " caracteres");
+        }
+        return trimmed;
+    }
+
+    private static String optionalText(String value, String field, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
         if (trimmed.length() > maxLength) {
             throw new BadRequestException(
                     "O campo '" + field + "' deve ter no máximo " + maxLength + " caracteres");
