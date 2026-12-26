@@ -1,5 +1,8 @@
 package mz.co.zelaurbana.dto;
 
+import java.util.List;
+
+import mz.co.zelaurbana.entity.Permission;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
 import mz.co.zelaurbana.entity.Role;
 import mz.co.zelaurbana.entity.User;
@@ -18,11 +21,17 @@ public record UserResponse(
         String derivationName,
         Long teamId,
         String teamName,
-        boolean active) {
+        boolean active,
+        List<String> permissions) {
 
     public static UserResponse from(User user) {
         Role role = user.getRole();
         ResponsibleEntity responsible = user.getResponsibleEntity();
+        List<String> permissions = role == null ? List.of()
+                : role.getPermissions().stream()
+                        .map(Permission::getName)
+                        .sorted()
+                        .toList();
 
         return new UserResponse(
                 user.getUserId(),
@@ -38,6 +47,7 @@ public record UserResponse(
                 user.getDerivation() != null ? user.getDerivation().getName() : null,
                 user.getTeam() != null ? user.getTeam().getTeamId() : null,
                 user.getTeam() != null ? user.getTeam().getName() : null,
-                user.isActive());
+                user.isActive(),
+                permissions);
     }
 }

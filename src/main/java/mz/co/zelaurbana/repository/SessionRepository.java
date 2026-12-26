@@ -20,7 +20,8 @@ public interface SessionRepository extends JpaRepository<Session, Long> {
     @Query("""
             select s from Session s
             join fetch s.user u
-            left join fetch u.role
+            left join fetch u.role r
+            left join fetch r.permissions
             left join fetch u.responsibleEntity
             left join fetch u.derivation
             left join fetch u.team

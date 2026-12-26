@@ -163,6 +163,56 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                 .andExpect(jsonPath("$.systemRole").value(false));
     }
 
+    @Test
+    void loginAndCurrentUserExposeRolePermissions() throws Exception {
+        MvcResult login = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"admin@zelaurbana.mz","password":"Admin@12345"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.permissions.length()").value(12))
+                .andExpect(jsonPath("$.user.permissions[?(@ == 'MANAGE_USERS')]").exists())
+                .andReturn();
+        String token = objectMapper.readTree(login.getResponse().getContentAsString())
+                .get("token").asString();
+
+        mockMvc.perform(get("/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.permissions.length()").value(12));
+    }
+
+    @Test
+    void territoryReadEndpointsReturnRealGeography() throws Exception {
+        String token = login("admin@zelaurbana.mz", "Admin@12345");
+
+        mockMvc.perform(get("/territories/provinces")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(11));
+
+        mockMvc.perform(get("/territories/districts")
+                        .param("provinceId", String.valueOf(geo.provinceId()))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").exists())
+                .andExpect(jsonPath("$[0].provinceId").value(geo.provinceId()));
+
+        mockMvc.perform(get("/territories/administrative-posts")
+                        .param("districtId", String.valueOf(geo.districtId()))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].districtId").value(geo.districtId()));
+
+        mockMvc.perform(get("/territories/neighborhoods")
+                        .param("districtId", String.valueOf(geo.districtId()))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == %d)]".formatted(geo.maioNeighborhoodId())).exists());
+    }
+
     private String login(String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

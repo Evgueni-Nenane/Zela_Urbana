@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
@@ -38,6 +39,39 @@ public class TerritoryService {
         this.districtRepository = districtRepository;
         this.administrativePostRepository = administrativePostRepository;
         this.neighborhoodRepository = neighborhoodRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Province> listProvinces() {
+        return provinceRepository.findAllByOrderByNameAsc();
+    }
+
+    @Transactional(readOnly = true)
+    public List<District> listDistricts(Integer provinceId) {
+        if (provinceId == null) {
+            return districtRepository.findAllByOrderByNameAsc();
+        }
+        return districtRepository.findByProvince_ProvinceIdOrderByNameAsc(provinceId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdministrativePost> listAdministrativePosts(Long districtId) {
+        if (districtId == null) {
+            return administrativePostRepository.findAllByOrderByNameAsc();
+        }
+        return administrativePostRepository.findByDistrict_DistrictIdOrderByNameAsc(districtId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Neighborhood> listNeighborhoods(Long districtId, Long administrativePostId) {
+        if (administrativePostId != null) {
+            return neighborhoodRepository
+                    .findByAdministrativePost_AdministrativePostIdOrderByNameAsc(administrativePostId);
+        }
+        if (districtId != null) {
+            return neighborhoodRepository.findByDistrict_DistrictIdOrderByNameAsc(districtId);
+        }
+        return neighborhoodRepository.findAllByOrderByNameAsc();
     }
 
     public ResolvedTerritory resolve(ScopeRequest request) {

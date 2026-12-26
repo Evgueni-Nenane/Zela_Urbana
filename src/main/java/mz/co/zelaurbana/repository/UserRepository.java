@@ -17,11 +17,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByEmail(String email);
 
     @Override
-    @EntityGraph(attributePaths = { "role", "responsibleEntity", "derivation", "team" })
+    @EntityGraph(attributePaths = { "role", "role.permissions", "responsibleEntity", "derivation", "team" })
     List<User> findAll();
 
     @Override
-    @EntityGraph(attributePaths = { "role", "responsibleEntity", "derivation", "team" })
+    @EntityGraph(attributePaths = { "role", "role.permissions", "responsibleEntity", "derivation", "team" })
     Optional<User> findById(Long id);
 
     @EntityGraph(attributePaths = { "role", "role.permissions", "responsibleEntity", "responsibleEntity.headUser",
@@ -29,10 +29,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.userId = :userId")
     Optional<User> findWithAccessById(@Param("userId") Long userId);
 
-    @EntityGraph(attributePaths = { "role", "responsibleEntity", "derivation", "team" })
+    @EntityGraph(attributePaths = { "role", "role.permissions", "responsibleEntity", "derivation", "team" })
     Optional<User> findByEmail(String email);
 
-    @EntityGraph(attributePaths = { "role", "responsibleEntity", "derivation", "team" })
+    @EntityGraph(attributePaths = { "role", "role.permissions", "responsibleEntity", "derivation", "team" })
     List<User> findByResponsibleEntity_ResponsibleId(Long responsibleId);
 
     boolean existsByDerivation_DerivationId(Long derivationId);
