@@ -20,7 +20,7 @@ public class LocationResolutionService {
     private static final String RESOLVE_LOCATION_SQL = """
             WITH pt AS (
                 SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326) AS geom
-            )
+            ),
             neighborhood_match AS (
                 SELECT nb.neighborhood_id, nb.district_id, nb.administrative_post_id
                 FROM neighborhood nb, pt
