@@ -4,5 +4,6 @@
 /.idea/
 /.vscode/
 /docs/
+/uploads/images
 .env
 *.iml

@@ -71,7 +71,12 @@ public class OccurrenceService {
                 registrationDate,
                 null,
                 category,
-                new ArrayList<>());
+                null,
+                null,
+                null,
+                null,
+                new ArrayList<>()
+        );
 
         return occurrenceRepository.save(occurrence);
     }

@@ -49,6 +49,22 @@ public class Occurrence implements Serializable {
     @JoinColumn(name = "categoryId", nullable = false)
     private Category category;
 
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "provinceId", nullable = false)
+    private Province province;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "districtId", nullable = false)
+    private District district;
+
+    @ManyToOne
+    @JoinColumn(name = "neighborhoodId")
+    private Neighborhood neighborhood;
+
+    @ManyToOne
+    @JoinColumn(name = "administrativePostId")
+    private AdministrativePost administrativePost;
+
     @OneToMany(mappedBy = "occurrence", cascade = CascadeType.ALL)
     private List<Evidence> evidences = new ArrayList<>();
 
