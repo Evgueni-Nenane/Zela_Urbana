@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -72,6 +73,7 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/auth/login", "/auth/register", "/auth/recover", "/auth/recover/verify", "/auth/recover/reset-password","/auth/logout", "/public/**", "/uploads/images/**", "/css/**", "/js/**", "/error").permitAll()
+                .requestMatchers(HttpMethod.GET, "/categories").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

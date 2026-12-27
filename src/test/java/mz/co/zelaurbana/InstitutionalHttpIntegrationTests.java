@@ -263,6 +263,14 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
         mockMvc.perform(get("/occurrences/mine"))
                 .andExpect(status().isUnauthorized());
 
+        mockMvc.perform(get("/categories"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/categories")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sem sessão\",\"description\":\"x\"}"))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(get("/public/occurrences"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.occurrenceId == '%s')]".formatted(occurrenceId)).exists());
