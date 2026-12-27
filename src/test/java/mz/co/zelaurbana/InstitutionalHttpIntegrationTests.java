@@ -213,6 +213,79 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                 .andExpect(jsonPath("$[?(@.id == %d)]".formatted(geo.maioNeighborhoodId())).exists());
     }
 
+    @Test
+    void publicEndpointsAndCitizenOwnershipUseExpectedContract() throws Exception {
+        Category category = createCategory("HTTP Pública");
+        MvcResult registration = mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Cidadã",
+                                  "lastname": "Pública",
+                                  "email": "cidada.publica@teste.mz",
+                                  "contact": "840000001",
+                                  "password": "Password1"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String citizenToken = objectMapper.readTree(registration.getResponse().getContentAsString())
+                .get("token").asString();
+
+        MvcResult created = mockMvc.perform(post("/occurrences")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + citizenToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Ocorrência da cidadã",
+                                  "description": "Descrição visível publicamente",
+                                  "categoryId": %d,
+                                  "latitude": %s,
+                                  "longitude": %s
+                                }
+                                """.formatted(category.getCategoryId(),
+                                geo.maioLatitude(), geo.maioLongitude())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String occurrenceId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("occurrenceId").asString();
+
+        mockMvc.perform(get("/occurrences")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + citizenToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/occurrences/mine")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + citizenToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].occurrenceId").value(occurrenceId))
+                .andExpect(jsonPath("$[0].routingIssue").doesNotExist());
+
+        mockMvc.perform(get("/occurrences/mine"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/public/occurrences"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.occurrenceId == '%s')]".formatted(occurrenceId)).exists());
+
+        mockMvc.perform(get("/public/occurrences/{id}", occurrenceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Ocorrência da cidadã"))
+                .andExpect(jsonPath("$.routingIssue").doesNotExist());
+
+        String adminToken = login("admin@zelaurbana.mz", "Admin@12345");
+        mockMvc.perform(put("/occurrences/{id}/status", occurrenceId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\",\"reason\":\"Nota interna\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/public/occurrences/{id}/history", occurrenceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].newStatus").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$[0].reason").doesNotExist())
+                .andExpect(jsonPath("$[0].changedByName").doesNotExist());
+    }
+
     private String login(String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

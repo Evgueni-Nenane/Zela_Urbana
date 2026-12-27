@@ -71,7 +71,7 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/login", "/auth/register", "/auth/recover", "/auth/recover/verify", "/auth/recover/reset-password","/auth/logout", "/css/**", "/js/**", "/error").permitAll()
+                .requestMatchers("/auth/login", "/auth/register", "/auth/recover", "/auth/recover/verify", "/auth/recover/reset-password","/auth/logout", "/public/**", "/uploads/images/**", "/css/**", "/js/**", "/error").permitAll()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

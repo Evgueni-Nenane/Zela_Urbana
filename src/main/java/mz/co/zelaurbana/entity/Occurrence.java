@@ -81,6 +81,10 @@ public class Occurrence implements Serializable {
     @Column(name = "routing_issue", length = 40)
     private RoutingIssue routingIssue;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_user_id")
+    private User createdBy;
+
     @OneToMany(mappedBy = "occurrence", cascade = CascadeType.ALL)
     private List<Evidence> evidences = new ArrayList<>();
 

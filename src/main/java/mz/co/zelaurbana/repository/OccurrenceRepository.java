@@ -19,4 +19,8 @@ public interface OccurrenceRepository extends JpaRepository<Occurrence, String> 
     List<Occurrence> findByResponsibleEntity_ResponsibleId(Long responsibleId);
 
     boolean existsByDerivation_DerivationId(Long derivationId);
+
+    List<Occurrence> findAllByOrderByRegistrationDateDesc();
+
+    List<Occurrence> findByCreatedBy_UserIdOrderByRegistrationDateDesc(Long userId);
 }

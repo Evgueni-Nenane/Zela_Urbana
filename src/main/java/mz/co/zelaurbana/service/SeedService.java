@@ -60,15 +60,13 @@ public class SeedService {
         adminRole.setPermissions(allPermissions);
         adminRole = roleRepository.save(adminRole);
 
-        Permission viewAll = permissionRepository.findByName(Permissions.VIEW_ALL_OCCURRENCES)
-                .orElseThrow(() -> new IllegalStateException("Permissão VIEW_ALL_OCCURRENCES não semeada"));
         Role citizenRole = roleRepository.findByNameIgnoreCaseAndResponsibleEntityIsNull("CIDADAO")
                 .orElseGet(Role::new);
         citizenRole.setName("CIDADAO");
         citizenRole.setDescription("Cidadão que reporta e acompanha ocorrências");
         citizenRole.setSystemRole(true);
         citizenRole.setResponsibleEntity(null);
-        citizenRole.setPermissions(new HashSet<>(java.util.Set.of(viewAll)));
+        citizenRole.setPermissions(new HashSet<>());
         roleRepository.save(citizenRole);
 
         if (!userRepository.existsByEmail(SUPER_ADMIN_EMAIL)) {

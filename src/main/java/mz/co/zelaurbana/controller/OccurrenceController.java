@@ -22,6 +22,7 @@ import mz.co.zelaurbana.dto.CreateOccurrenceRequest;
 import mz.co.zelaurbana.dto.EligibleEntityResponse;
 import mz.co.zelaurbana.dto.OccurrenceAssignmentResponse;
 import mz.co.zelaurbana.dto.OccurrenceResponse;
+import mz.co.zelaurbana.dto.PublicOccurrenceResponse;
 import mz.co.zelaurbana.dto.RespondAssignmentRequest;
 import mz.co.zelaurbana.dto.SelectEntityRequest;
 import mz.co.zelaurbana.dto.SelectTeamRequest;
@@ -33,6 +34,7 @@ import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.EvidenceService;
 import mz.co.zelaurbana.service.OccurrenceAssignmentService;
 import mz.co.zelaurbana.service.OccurrenceService;
+import mz.co.zelaurbana.service.PublicOccurrenceService;
 
 @RestController
 @RequestMapping("/occurrences")
@@ -41,13 +43,16 @@ public class OccurrenceController {
     private final OccurrenceService occurrenceService;
     private final OccurrenceAssignmentService assignmentService;
     private final EvidenceService evidenceService;
+    private final PublicOccurrenceService publicOccurrenceService;
 
     public OccurrenceController(OccurrenceService occurrenceService,
             OccurrenceAssignmentService assignmentService,
-            EvidenceService evidenceService) {
+            EvidenceService evidenceService,
+            PublicOccurrenceService publicOccurrenceService) {
         this.occurrenceService = occurrenceService;
         this.assignmentService = assignmentService;
         this.evidenceService = evidenceService;
+        this.publicOccurrenceService = publicOccurrenceService;
     }
 
     @GetMapping
@@ -55,6 +60,11 @@ public class OccurrenceController {
         return occurrenceService.getAllOccurrences(actorId(actor)).stream()
                 .map(OccurrenceResponse::from)
                 .toList();
+    }
+
+    @GetMapping("/mine")
+    public List<PublicOccurrenceResponse> listMine(@AuthenticationPrincipal User actor) {
+        return publicOccurrenceService.listMine(actorId(actor));
     }
 
     @GetMapping("/{id}")

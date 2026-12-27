@@ -71,7 +71,7 @@ public class OccurrenceService {
 
     @Transactional
     public Occurrence createOccurrence(Long actorId, CreateOccurrenceRequest request) {
-        accessService.findActor(actorId);
+        User actor = accessService.findActor(actorId);
         if (request == null) {
             throw new BadRequestException("Dados da ocorrência são obrigatórios");
         }
@@ -102,6 +102,7 @@ public class OccurrenceService {
         occurrence.setDistrict(location.district());
         occurrence.setNeighborhood(location.neighborhood());
         occurrence.setAdministrativePost(location.administrativePost());
+        occurrence.setCreatedBy(actor);
         occurrence = occurrenceRepository.save(occurrence);
 
         assignmentService.autoDistribute(occurrence);
