@@ -175,8 +175,11 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
 
         List<EligibleEntityResponse> eligibleAfterFirstRefusal = assignmentService
                 .eligibleEntities(adminId, occurrenceId);
-        assertTrue(eligibleAfterFirstRefusal.stream()
-                .filter(item -> item.id().equals(first.id())).findFirst().orElseThrow().refused());
+        EligibleEntityResponse refusedCandidate = eligibleAfterFirstRefusal.stream()
+                .filter(item -> item.id().equals(first.id())).findFirst().orElseThrow();
+        assertTrue(refusedCandidate.refused());
+        assertEquals(RefusalReason.OUTSIDE_COMPETENCE.name(), refusedCandidate.refusalReason());
+        assertEquals("Fora da competência da entidade", refusedCandidate.refusalDetails());
         assertFalse(eligibleAfterFirstRefusal.stream()
                 .filter(item -> item.id().equals(second.id())).findFirst().orElseThrow().refused());
 

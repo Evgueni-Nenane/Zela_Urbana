@@ -105,12 +105,23 @@ public class OccurrenceAssignmentService {
     public List<EligibleEntityResponse> eligibleEntities(Long actorId, String occurrenceId) {
         accessService.requirePermission(actorId, Permissions.DISTRIBUTE_OCCURRENCE);
         Occurrence occurrence = findOccurrence(occurrenceId);
-        Set<Long> refused = eligibilityService.refusedEntityIds(occurrence);
+        java.util.Map<Long, OccurrenceAssignment> refusals = new java.util.HashMap<>();
+        assignmentRepository.findByOccurrence_OccurrenceIdOrderByAssignmentIdAsc(occurrenceId)
+                .stream()
+                .filter(assignment -> assignment.getStatus() == AssignmentStatus.REFUSED)
+                .forEach(assignment -> refusals.put(
+                        assignment.getResponsibleEntity().getResponsibleId(), assignment));
         return eligibilityService.eligibleEntities(occurrence).stream()
-                .map(entity -> new EligibleEntityResponse(
-                        entity.getResponsibleId(),
-                        entity.getName(),
-                        refused.contains(entity.getResponsibleId())))
+                .map(entity -> {
+                    OccurrenceAssignment refusal = refusals.get(entity.getResponsibleId());
+                    return new EligibleEntityResponse(
+                            entity.getResponsibleId(),
+                            entity.getName(),
+                            refusal != null,
+                            refusal == null || refusal.getRefusalReason() == null
+                                    ? null : refusal.getRefusalReason().name(),
+                            refusal == null ? null : refusal.getRefusalDetails());
+                })
                 .toList();
     }
 
