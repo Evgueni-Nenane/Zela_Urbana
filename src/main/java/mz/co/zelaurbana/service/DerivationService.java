@@ -1,5 +1,6 @@
 package mz.co.zelaurbana.service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -8,6 +9,9 @@ import org.springframework.transaction.annotation.Transactional;
 import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.DerivationRequest;
 import mz.co.zelaurbana.dto.DerivationResponse;
+import mz.co.zelaurbana.dto.DerivationScopeBatchResponse;
+import mz.co.zelaurbana.dto.ScopeBatchRequest;
+import mz.co.zelaurbana.dto.ScopeConflict;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
 import mz.co.zelaurbana.entity.Derivation;
@@ -206,6 +210,87 @@ public class DerivationService {
         territoryService.apply(scope, territory);
         derivationScopeRepository.save(scope);
         return toResponse(derivation);
+    }
+
+    @Transactional
+    public DerivationScopeBatchResponse addScopes(Long actorId, Long derivationId,
+            ScopeBatchRequest request) {
+        User actor = accessService.findActor(actorId);
+        Derivation derivation = findDerivation(derivationId);
+        ResponsibleEntity entity = derivation.getResponsibleEntity();
+        accessService.requireEntityHead(actor, entity);
+        if (request == null || request.scopes() == null || request.scopes().isEmpty()) {
+            throw new BadRequestException("Indique pelo menos um âmbito territorial");
+        }
+        if (request.scopes().size() > 500) {
+            throw new BadRequestException("O pedido não pode ter mais de 500 âmbitos");
+        }
+
+        List<TerritoryService.ResolvedTerritory> entityTerritories = entityScopeRepository
+                .findByResponsibleEntity_ResponsibleId(entity.getResponsibleId()).stream()
+                .map(territoryService::resolve)
+                .toList();
+        List<TerritoryService.ResolvedTerritory> ownTerritories = derivationScopeRepository
+                .findByDerivation_DerivationId(derivationId).stream()
+                .map(territoryService::resolve)
+                .toList();
+        List<Long> siblingIds = derivationRepository
+                .findByResponsibleEntity_ResponsibleId(entity.getResponsibleId()).stream()
+                .filter(sibling -> !sibling.getDerivationId().equals(derivationId))
+                .map(Derivation::getDerivationId)
+                .toList();
+        List<TerritoryService.ResolvedTerritory> siblingTerritories = siblingIds.isEmpty()
+                ? List.of()
+                : derivationScopeRepository.findByDerivation_DerivationIdIn(siblingIds).stream()
+                        .map(territoryService::resolve)
+                        .toList();
+
+        List<TerritoryService.ResolvedTerritory> seen = new ArrayList<>();
+        List<TerritoryService.ResolvedTerritory> toAdd = new ArrayList<>();
+        List<ScopeConflict> conflicts = new ArrayList<>();
+        List<ScopeRequest> items = request.scopes();
+        for (int index = 0; index < items.size(); index++) {
+            ScopeRequest item = items.get(index);
+            TerritoryService.ResolvedTerritory territory = territoryService.resolve(item);
+            boolean duplicateInBatch = seen.stream()
+                    .anyMatch(previous -> territoryService.sameTerritory(previous, territory));
+            boolean insideEntity = entityTerritories.stream()
+                    .anyMatch(entityTerritory -> territoryService.isWithin(territory, entityTerritory));
+            boolean alreadyExists = ownTerritories.stream()
+                    .anyMatch(current -> territoryService.sameTerritory(current, territory));
+            boolean siblingConflict = siblingTerritories.stream()
+                    .anyMatch(current -> territoryService.sameTerritory(current, territory));
+            seen.add(territory);
+            if (!insideEntity) {
+                conflicts.add(new ScopeConflict(index, "OUTSIDE_ENTITY_SCOPE",
+                        "O âmbito da derivação tem de pertencer ao âmbito territorial da entidade",
+                        item));
+            } else if (alreadyExists) {
+                conflicts.add(new ScopeConflict(index, "ALREADY_EXISTS",
+                        "A derivação já possui este âmbito territorial", item));
+            } else if (duplicateInBatch) {
+                conflicts.add(new ScopeConflict(index, "DUPLICATE_IN_BATCH",
+                        "O pedido contém âmbitos territoriais repetidos", item));
+            } else if (siblingConflict) {
+                conflicts.add(new ScopeConflict(index, "SIBLING_DERIVATION",
+                        "Já existe outra derivação da entidade com o mesmo território", item));
+            } else {
+                toAdd.add(territory);
+            }
+        }
+        if (!conflicts.isEmpty()) {
+            return new DerivationScopeBatchResponse(toResponse(derivation), 0, conflicts);
+        }
+
+        List<DerivationScope> scopes = new ArrayList<>();
+        for (TerritoryService.ResolvedTerritory territory : toAdd) {
+            DerivationScope scope = new DerivationScope();
+            scope.setDerivation(derivation);
+            territoryService.apply(scope, territory);
+            scopes.add(scope);
+        }
+        derivationScopeRepository.saveAll(scopes);
+        return new DerivationScopeBatchResponse(toResponse(derivation), scopes.size(), List.of());
     }
 
     @Transactional

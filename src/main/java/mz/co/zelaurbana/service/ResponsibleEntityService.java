@@ -1,5 +1,6 @@
 package mz.co.zelaurbana.service;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -9,7 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.CreateResponsibleEntityRequest;
+import mz.co.zelaurbana.dto.EntityScopeBatchResponse;
 import mz.co.zelaurbana.dto.ResponsibleEntityResponse;
+import mz.co.zelaurbana.dto.ScopeBatchRequest;
+import mz.co.zelaurbana.dto.ScopeConflict;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
 import mz.co.zelaurbana.dto.UpdateResponsibleEntityRequest;
@@ -166,6 +170,58 @@ public class ResponsibleEntityService {
         territoryService.apply(scope, territory);
         entityScopeRepository.save(scope);
         return toResponse(entity);
+    }
+
+    @Transactional
+    public EntityScopeBatchResponse addScopes(Long actorId, Long entityId, ScopeBatchRequest request) {
+        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        ResponsibleEntity entity = findEntity(entityId);
+        if (request == null || request.scopes() == null || request.scopes().isEmpty()) {
+            throw new BadRequestException("Indique pelo menos um âmbito territorial");
+        }
+        if (request.scopes().size() > 500) {
+            throw new BadRequestException("O pedido não pode ter mais de 500 âmbitos");
+        }
+
+        List<TerritoryService.ResolvedTerritory> existing = entityScopeRepository
+                .findByResponsibleEntity_ResponsibleId(entityId).stream()
+                .map(territoryService::resolve)
+                .toList();
+        List<TerritoryService.ResolvedTerritory> seen = new ArrayList<>();
+        List<TerritoryService.ResolvedTerritory> toAdd = new ArrayList<>();
+        List<ScopeConflict> conflicts = new ArrayList<>();
+        List<ScopeRequest> items = request.scopes();
+        for (int index = 0; index < items.size(); index++) {
+            ScopeRequest item = items.get(index);
+            TerritoryService.ResolvedTerritory territory = territoryService.resolve(item);
+            boolean duplicateInBatch = seen.stream()
+                    .anyMatch(previous -> territoryService.sameTerritory(previous, territory));
+            boolean alreadyExists = existing.stream()
+                    .anyMatch(current -> territoryService.sameTerritory(current, territory));
+            seen.add(territory);
+            if (alreadyExists) {
+                conflicts.add(new ScopeConflict(index, "ALREADY_EXISTS",
+                        "A entidade já possui este âmbito territorial", item));
+            } else if (duplicateInBatch) {
+                conflicts.add(new ScopeConflict(index, "DUPLICATE_IN_BATCH",
+                        "O pedido contém âmbitos territoriais repetidos", item));
+            } else {
+                toAdd.add(territory);
+            }
+        }
+        if (!conflicts.isEmpty()) {
+            return new EntityScopeBatchResponse(toResponse(entity), 0, conflicts);
+        }
+
+        List<EntityScope> scopes = new ArrayList<>();
+        for (TerritoryService.ResolvedTerritory territory : toAdd) {
+            EntityScope scope = new EntityScope();
+            scope.setResponsibleEntity(entity);
+            territoryService.apply(scope, territory);
+            scopes.add(scope);
+        }
+        entityScopeRepository.saveAll(scopes);
+        return new EntityScopeBatchResponse(toResponse(entity), scopes.size(), List.of());
     }
 
     @Transactional

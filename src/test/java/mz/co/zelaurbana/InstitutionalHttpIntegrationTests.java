@@ -169,6 +169,75 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
     }
 
     @Test
+    void scopeBatchEndpointsReturnConflictsAtomically() throws Exception {
+        Category category = createCategory("HTTP Lote");
+        EntitySetup entity = createEntity("Entidade HTTP Lote", category.getCategoryId(),
+                districtScope(geo.districtId()));
+        String token = login("admin@zelaurbana.mz", "Admin@12345");
+
+        mockMvc.perform(post("/responsible-entities/{id}/scopes/batch", entity.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scopes":[
+                                  {"administrativePostId":%d},
+                                  {"administrativePostId":%d},
+                                  {"administrativePostId":%d}
+                                ]}
+                                """.formatted(geo.infulenePostId(), geo.machavaPostId(),
+                                geo.infulenePostId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.added").value(0))
+                .andExpect(jsonPath("$.conflicts.length()").value(1))
+                .andExpect(jsonPath("$.conflicts[0].code").value("DUPLICATE_IN_BATCH"))
+                .andExpect(jsonPath("$.conflicts[0].msg").exists())
+                .andExpect(jsonPath("$.entity.scopes.length()").value(1));
+
+        mockMvc.perform(post("/responsible-entities/{id}/scopes/batch", entity.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scopes":[
+                                  {"administrativePostId":%d},
+                                  {"administrativePostId":%d}
+                                ]}
+                                """.formatted(geo.infulenePostId(), geo.machavaPostId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.added").value(2))
+                .andExpect(jsonPath("$.conflicts").isEmpty())
+                .andExpect(jsonPath("$.entity.scopes.length()").value(3));
+
+        String headEmail = userRepository.findById(entity.headUserId()).orElseThrow().getEmail();
+        String headToken = login(headEmail, "Password1");
+        MvcResult created = mockMvc.perform(post("/responsible-entities/{id}/derivations", entity.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + headToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Derivação HTTP Lote","description":"Teste",
+                                 "contact":"840000000","active":true}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long derivationId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("id").asLong();
+
+        mockMvc.perform(post("/derivations/{id}/scopes/batch", derivationId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + headToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scopes":[
+                                  {"administrativePostId":%d},
+                                  {"districtId":%d}
+                                ]}
+                                """.formatted(geo.infulenePostId(), geo.otherDistrictId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.added").value(0))
+                .andExpect(jsonPath("$.conflicts.length()").value(1))
+                .andExpect(jsonPath("$.conflicts[0].code").value("OUTSIDE_ENTITY_SCOPE"))
+                .andExpect(jsonPath("$.derivation.scopes").isEmpty());
+    }
+
+    @Test
     void loginAndCurrentUserExposeRolePermissions() throws Exception {
         MvcResult login = mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

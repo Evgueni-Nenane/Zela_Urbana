@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 import mz.co.zelaurbana.dto.CreateResponsibleEntityRequest;
 import mz.co.zelaurbana.dto.DerivationRequest;
 import mz.co.zelaurbana.dto.DerivationResponse;
+import mz.co.zelaurbana.dto.EntityScopeBatchResponse;
 import mz.co.zelaurbana.dto.ResponsibleEntityResponse;
 import mz.co.zelaurbana.dto.RoleRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
+import mz.co.zelaurbana.dto.ScopeBatchRequest;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.UpdateResponsibleEntityRequest;
 import mz.co.zelaurbana.entity.User;
@@ -70,6 +72,12 @@ public class ResponsibleEntityController {
     public ResponsibleEntityResponse addScope(@AuthenticationPrincipal User actor,
             @PathVariable Long id, @RequestBody ScopeRequest request) {
         return responsibleEntityService.addScope(actorId(actor), id, request);
+    }
+
+    @PostMapping("/{id}/scopes/batch")
+    public EntityScopeBatchResponse addScopes(@AuthenticationPrincipal User actor,
+            @PathVariable Long id, @RequestBody ScopeBatchRequest request) {
+        return responsibleEntityService.addScopes(actorId(actor), id, request);
     }
 
     @DeleteMapping("/{id}/scopes/{scopeId}")

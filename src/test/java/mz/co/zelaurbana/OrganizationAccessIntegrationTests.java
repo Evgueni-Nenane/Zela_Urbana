@@ -5,11 +5,15 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import mz.co.zelaurbana.dto.DerivationResponse;
+import mz.co.zelaurbana.dto.DerivationScopeBatchResponse;
+import mz.co.zelaurbana.dto.EntityScopeBatchResponse;
 import mz.co.zelaurbana.dto.PermissionResponse;
 import mz.co.zelaurbana.dto.RegisterRequest;
 import mz.co.zelaurbana.dto.ResponsibleEntityResponse;
 import mz.co.zelaurbana.dto.RoleRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
+import mz.co.zelaurbana.dto.ScopeBatchRequest;
+import mz.co.zelaurbana.dto.ScopeConflict;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
 import mz.co.zelaurbana.dto.UpdateUserRequest;
@@ -47,6 +51,90 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
                 adminId, entity.id(), new ScopeRequest(geo.provinceId(), geo.districtId(), null, null)));
         assertThrows(BadRequestException.class, () -> responsibleEntityService.addScope(
                 adminId, entity.id(), new ScopeRequest(null, null, null, null)));
+    }
+
+    @Test
+    void entityScopesBatchIsAtomicAndReturnsConflicts() {
+        Category category = createCategory("Âmbitos em lote");
+        EntitySetup entity = createEntity("Entidade Lote", category.getCategoryId(),
+                districtScope(geo.districtId()));
+        ScopeRequest infulene = postScope(geo.infulenePostId());
+        ScopeRequest machava = postScope(geo.machavaPostId());
+
+        EntityScopeBatchResponse withConflicts = responsibleEntityService.addScopes(adminId,
+                entity.id(), new ScopeBatchRequest(List.of(
+                        infulene,
+                        machava,
+                        infulene,
+                        districtScope(geo.districtId()))));
+        assertEquals(0, withConflicts.added());
+        assertEquals(2, withConflicts.conflicts().size());
+        assertEquals(2, withConflicts.conflicts().get(0).index());
+        assertEquals("DUPLICATE_IN_BATCH", withConflicts.conflicts().get(0).code());
+        assertEquals(3, withConflicts.conflicts().get(1).index());
+        assertEquals("ALREADY_EXISTS", withConflicts.conflicts().get(1).code());
+        assertEquals(1, withConflicts.entity().scopes().size());
+
+        EntityScopeBatchResponse applied = responsibleEntityService.addScopes(adminId,
+                entity.id(), new ScopeBatchRequest(List.of(infulene, machava)));
+        assertEquals(2, applied.added());
+        assertTrue(applied.conflicts().isEmpty());
+        assertEquals(3, applied.entity().scopes().size());
+
+        EntityScopeBatchResponse secondAttempt = responsibleEntityService.addScopes(adminId,
+                entity.id(), new ScopeBatchRequest(List.of(
+                        neighborhoodScope(geo.bunhicaNeighborhoodId()), machava)));
+        assertEquals(0, secondAttempt.added());
+        assertEquals(1, secondAttempt.conflicts().size());
+        assertEquals("ALREADY_EXISTS", secondAttempt.conflicts().get(0).code());
+        assertEquals(3, secondAttempt.entity().scopes().size());
+    }
+
+    @Test
+    void derivationScopesBatchIsAtomicAndReturnsConflicts() {
+        Category category = createCategory("Derivações em lote");
+        EntitySetup entity = createEntity("Entidade Lote Derivações", category.getCategoryId(),
+                districtScope(geo.districtId()));
+        ScopeRequest machava = postScope(geo.machavaPostId());
+        ScopeRequest infulene = postScope(geo.infulenePostId());
+        DerivationResponse first = createDerivation(entity.id(), entity.headUserId(), "Primeira");
+        derivationService.addScope(entity.headUserId(), first.id(), infulene);
+        DerivationResponse second = createDerivation(entity.id(), entity.headUserId(), "Segunda");
+        DerivationScopeBatchResponse withConflicts = derivationService.addScopes(
+                entity.headUserId(), second.id(), new ScopeBatchRequest(List.of(
+                        infulene,
+                        machava,
+                        machava,
+                        neighborhoodScope(geo.bunhicaNeighborhoodId()),
+                        districtScope(geo.otherDistrictId()))));
+        assertEquals(0, withConflicts.added());
+        assertEquals(3, withConflicts.conflicts().size());
+        List<ScopeConflict> conflicts = withConflicts.conflicts();
+        assertEquals(0, conflicts.get(0).index());
+        assertEquals("SIBLING_DERIVATION", conflicts.get(0).code());
+        assertEquals(2, conflicts.get(1).index());
+        assertEquals("DUPLICATE_IN_BATCH", conflicts.get(1).code());
+        assertEquals(4, conflicts.get(2).index());
+        assertEquals("OUTSIDE_ENTITY_SCOPE", conflicts.get(2).code());
+        assertTrue(conflicts.get(0).msg().contains("derivação"));
+
+        DerivationScopeBatchResponse applied = derivationService.addScopes(
+                entity.headUserId(), second.id(), new ScopeBatchRequest(List.of(
+                        machava,
+                        neighborhoodScope(geo.bunhicaNeighborhoodId()))));
+        assertEquals(2, applied.added());
+        assertTrue(applied.conflicts().isEmpty());
+        assertEquals(2, applied.derivation().scopes().size());
+
+        DerivationScopeBatchResponse repeated = derivationService.addScopes(
+                entity.headUserId(), second.id(), new ScopeBatchRequest(List.of(
+                        machava,
+                        infulene)));
+        assertEquals(0, repeated.added());
+        assertEquals(2, repeated.conflicts().size());
+        assertEquals("ALREADY_EXISTS", repeated.conflicts().get(0).code());
+        assertEquals("SIBLING_DERIVATION", repeated.conflicts().get(1).code());
+        assertEquals(2, repeated.derivation().scopes().size());
     }
 
     @Test

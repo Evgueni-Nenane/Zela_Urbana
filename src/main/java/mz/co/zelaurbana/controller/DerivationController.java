@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import mz.co.zelaurbana.dto.DerivationRequest;
 import mz.co.zelaurbana.dto.DerivationResponse;
+import mz.co.zelaurbana.dto.DerivationScopeBatchResponse;
+import mz.co.zelaurbana.dto.ScopeBatchRequest;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.DerivationService;
@@ -46,6 +48,12 @@ public class DerivationController {
     public DerivationResponse addScope(@AuthenticationPrincipal User actor,
             @PathVariable Long id, @RequestBody ScopeRequest request) {
         return derivationService.addScope(actorId(actor), id, request);
+    }
+
+    @PostMapping("/{id}/scopes/batch")
+    public DerivationScopeBatchResponse addScopes(@AuthenticationPrincipal User actor,
+            @PathVariable Long id, @RequestBody ScopeBatchRequest request) {
+        return derivationService.addScopes(actorId(actor), id, request);
     }
 
     @DeleteMapping("/{id}/scopes/{scopeId}")
