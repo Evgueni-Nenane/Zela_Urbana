@@ -19,8 +19,6 @@ import mz.co.zelaurbana.dto.ResponsibleEntityResponse;
 import mz.co.zelaurbana.dto.RoleRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
 import mz.co.zelaurbana.dto.ScopeRequest;
-import mz.co.zelaurbana.dto.TeamRequest;
-import mz.co.zelaurbana.dto.TeamResponse;
 import mz.co.zelaurbana.entity.Category;
 import mz.co.zelaurbana.entity.Occurrence;
 import mz.co.zelaurbana.entity.User;
@@ -28,13 +26,13 @@ import mz.co.zelaurbana.repository.DerivationRepository;
 import mz.co.zelaurbana.repository.DerivationScopeRepository;
 import mz.co.zelaurbana.repository.NeighborhoodRepository;
 import mz.co.zelaurbana.repository.OccurrenceAssignmentRepository;
+import mz.co.zelaurbana.repository.OccurrenceReferralRepository;
 import mz.co.zelaurbana.repository.OccurrenceRepository;
 import mz.co.zelaurbana.repository.PermissionRepository;
 import mz.co.zelaurbana.repository.ProvinceRepository;
 import mz.co.zelaurbana.repository.ResponsibleEntityRepository;
 import mz.co.zelaurbana.repository.RoleRepository;
 import mz.co.zelaurbana.repository.StatusHistoryRepository;
-import mz.co.zelaurbana.repository.TeamAssignmentRepository;
 import mz.co.zelaurbana.repository.UserRepository;
 import mz.co.zelaurbana.service.AccessService;
 import mz.co.zelaurbana.service.AuthService;
@@ -47,7 +45,6 @@ import mz.co.zelaurbana.service.OccurrenceService;
 import mz.co.zelaurbana.service.ResponsibleEntityService;
 import mz.co.zelaurbana.service.RoleService;
 import mz.co.zelaurbana.service.SeedService;
-import mz.co.zelaurbana.service.TeamService;
 import mz.co.zelaurbana.service.TerritoryService;
 import mz.co.zelaurbana.service.UserService;
 
@@ -61,7 +58,6 @@ public abstract class InstitutionalIntegrationTest {
     @Autowired protected RoleService roleService;
     @Autowired protected ResponsibleEntityService responsibleEntityService;
     @Autowired protected DerivationService derivationService;
-    @Autowired protected TeamService teamService;
     @Autowired protected CategoryService categoryService;
     @Autowired protected OccurrenceService occurrenceService;
     @Autowired protected OccurrenceAssignmentService assignmentService;
@@ -81,7 +77,7 @@ public abstract class InstitutionalIntegrationTest {
     @Autowired protected ProvinceRepository provinceRepository;
     @Autowired protected OccurrenceRepository occurrenceRepository;
     @Autowired protected OccurrenceAssignmentRepository assignmentRepository;
-    @Autowired protected TeamAssignmentRepository teamAssignmentRepository;
+    @Autowired protected OccurrenceReferralRepository referralRepository;
     @Autowired protected StatusHistoryRepository statusHistoryRepository;
     @Autowired protected JdbcTemplate jdbcTemplate;
 
@@ -153,7 +149,7 @@ public abstract class InstitutionalIntegrationTest {
     }
 
     protected User createUser(String email, Long roleId, Long responsibleId,
-            Long derivationId, Long teamId) {
+            Long derivationId) {
         return userService.createUser(adminId, new CreateUserRequest(
                 "Nome",
                 "Teste",
@@ -163,14 +159,13 @@ public abstract class InstitutionalIntegrationTest {
                 roleId,
                 responsibleId,
                 derivationId,
-                teamId,
                 true));
     }
 
     protected User createHeadUser(String name) {
         String id = nextName("head");
         RoleResponse headRole = createGlobalRole("HEAD_" + id, new String[0]);
-        return createUser(id + "@teste.mz", headRole.id(), null, null, null);
+        return createUser(id + "@teste.mz", headRole.id(), null, null);
     }
 
     protected EntitySetup createEntity(String name, Long categoryId, ScopeRequest scope) {
@@ -195,7 +190,7 @@ public abstract class InstitutionalIntegrationTest {
     }
 
     protected User createEntityUser(Long headUserId, Long entityId, String name,
-            Long roleId, Long derivationId, Long teamId) {
+            Long roleId, Long derivationId) {
         String unique = nextName("user");
         return userService.createUser(headUserId, new CreateUserRequest(
                 "Membro",
@@ -206,18 +201,12 @@ public abstract class InstitutionalIntegrationTest {
                 roleId,
                 entityId,
                 derivationId,
-                teamId,
                 true));
     }
 
     protected DerivationResponse createDerivation(Long entityId, Long headUserId, String name) {
         return derivationService.create(headUserId, entityId,
                 new DerivationRequest(name, "Derivação de teste", null));
-    }
-
-    protected TeamResponse createTeam(Long derivationId, Long headUserId, String name) {
-        return teamService.create(headUserId, derivationId,
-                new TeamRequest(name, "Equipa de teste"));
     }
 
     protected Occurrence createOccurrenceAt(Category category, boolean atBunhica) {

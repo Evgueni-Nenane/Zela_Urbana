@@ -37,7 +37,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
         Category category = createCategory("HTTP Iluminação");
         String token = login("admin@zelaurbana.mz", "Admin@12345");
 
-        mockMvc.perform(post("/occurrences")
+        MvcResult created = mockMvc.perform(post("/occurrences")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -54,15 +54,15 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                 .andExpect(jsonPath("$.title").value("Poste apagado"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.neighborhoodId").value(geo.maioNeighborhoodId()))
-                .andExpect(jsonPath("$.responsibleEntityId").doesNotExist());
+                .andExpect(jsonPath("$.responsibleEntityId").doesNotExist())
+                .andReturn();
+        String occurrenceId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .get("occurrenceId").asString();
 
-        MvcResult list = mockMvc.perform(get("/occurrences")
+        mockMvc.perform(get("/occurrences")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].occurrenceId").exists())
-                .andReturn();
-        String occurrenceId = objectMapper.readTree(list.getResponse().getContentAsString())
-                .get(0).get("occurrenceId").asString();
+                .andExpect(jsonPath("$[?(@.occurrenceId == '%s')]".formatted(occurrenceId)).exists());
 
         mockMvc.perform(get("/occurrences/{id}", occurrenceId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
@@ -91,7 +91,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
         mockMvc.perform(get("/permissions")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(12));
+                .andExpect(jsonPath("$.length()").value(11));
     }
 
     @Test
@@ -139,9 +139,14 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
         mockMvc.perform(post("/responsible-entities/{id}/derivations", entity.id())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Derivação HTTP\",\"description\":\"Teste\"}"))
+                        .content("""
+                                {"name":"Derivação HTTP","description":"Teste",
+                                 "contact":"840000000","active":true}
+                                """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Derivação HTTP"))
+                .andExpect(jsonPath("$.contact").value("840000000"))
+                .andExpect(jsonPath("$.active").value(true))
                 .andExpect(jsonPath("$.responsibleEntityId").value(entity.id()));
 
         mockMvc.perform(post("/roles")
@@ -171,7 +176,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                                 {"email":"admin@zelaurbana.mz","password":"Admin@12345"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.permissions.length()").value(12))
+                .andExpect(jsonPath("$.user.permissions.length()").value(11))
                 .andExpect(jsonPath("$.user.permissions[?(@ == 'MANAGE_USERS')]").exists())
                 .andReturn();
         String token = objectMapper.readTree(login.getResponse().getContentAsString())
@@ -181,7 +186,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ADMIN"))
-                .andExpect(jsonPath("$.permissions.length()").value(12));
+                .andExpect(jsonPath("$.permissions.length()").value(11));
     }
 
     @Test

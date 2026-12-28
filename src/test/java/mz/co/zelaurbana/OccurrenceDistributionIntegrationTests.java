@@ -4,17 +4,16 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import mz.co.zelaurbana.dto.DerivationRequest;
 import mz.co.zelaurbana.dto.DerivationResponse;
 import mz.co.zelaurbana.dto.EligibleEntityResponse;
+import mz.co.zelaurbana.dto.ForwardOccurrenceRequest;
 import mz.co.zelaurbana.dto.OccurrenceAssignmentResponse;
-import mz.co.zelaurbana.dto.OccurrenceResponse;
+import mz.co.zelaurbana.dto.OccurrenceReferralResponse;
 import mz.co.zelaurbana.dto.RespondAssignmentRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
 import mz.co.zelaurbana.dto.SelectEntityRequest;
-import mz.co.zelaurbana.dto.SelectTeamRequest;
 import mz.co.zelaurbana.dto.StatusHistoryResponse;
-import mz.co.zelaurbana.dto.TeamLeaderRequest;
-import mz.co.zelaurbana.dto.TeamResponse;
 import mz.co.zelaurbana.dto.UpdateOccurrenceRequest;
 import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
 import mz.co.zelaurbana.entity.AssignmentStatus;
@@ -88,7 +87,6 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         Occurrence accepted = occurrenceService.getById(responder.getUserId(), occurrence.getOccurrenceId());
         assertEquals(RoutingIssue.NO_COMPATIBLE_DERIVATION, accepted.getRoutingIssue());
         assertNull(accepted.getDerivation());
-        assertNull(accepted.getTeam());
     }
 
     @Test
@@ -102,7 +100,7 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
                 districtScope(geo.districtId()));
         RoleResponse dispatcherRole = createGlobalRole("DISTRIBUIDOR_TESTE",
                 "DISTRIBUTE_OCCURRENCE");
-        User dispatcher = createUser("dispatcher@teste.mz", dispatcherRole.id(), null, null, null);
+        User dispatcher = createUser("dispatcher@teste.mz", dispatcherRole.id(), null, null);
 
         Occurrence occurrence = createOccurrenceAt(category, false);
         assertNull(occurrence.getResponsibleEntity());
@@ -153,20 +151,24 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
                 new RespondAssignmentRequest(false, null, "Sem motivo")));
         assertThrows(BadRequestException.class, () -> assignmentService.respond(
                 firstResponder.getUserId(), occurrenceId,
-                new RespondAssignmentRequest(false, RefusalReason.LACK_EQUIPMENT, " ")));
+                new RespondAssignmentRequest(false, RefusalReason.OUTSIDE_COMPETENCE, " ")));
+        assertThrows(BadRequestException.class, () -> assignmentService.respond(
+                firstResponder.getUserId(), occurrenceId,
+                new RespondAssignmentRequest(false, RefusalReason.LACK_EQUIPMENT,
+                        "Motivo legado não deve ser aceite")));
         assertEquals(AssignmentStatus.PENDING.name(), assignmentService
                 .assignmentHistory(adminId, occurrenceId).get(0).status());
 
         Occurrence afterFirstRefusal = assignmentService.respond(firstResponder.getUserId(),
-                occurrenceId, new RespondAssignmentRequest(false, RefusalReason.LACK_EQUIPMENT,
-                        "Sem equipamento disponível"));
+                occurrenceId, new RespondAssignmentRequest(false, RefusalReason.OUTSIDE_COMPETENCE,
+                        "Fora da competência da entidade"));
         assertEquals(second.id(), afterFirstRefusal.getResponsibleEntity().getResponsibleId());
         List<OccurrenceAssignmentResponse> afterFirstHistory = assignmentService
                 .assignmentHistory(adminId, occurrenceId);
         assertEquals(2, afterFirstHistory.size());
         assertEquals(AssignmentStatus.REFUSED.name(), afterFirstHistory.get(0).status());
-        assertEquals(RefusalReason.LACK_EQUIPMENT.name(), afterFirstHistory.get(0).refusalReason());
-        assertEquals("Sem equipamento disponível", afterFirstHistory.get(0).refusalDetails());
+        assertEquals(RefusalReason.OUTSIDE_COMPETENCE.name(), afterFirstHistory.get(0).refusalReason());
+        assertEquals("Fora da competência da entidade", afterFirstHistory.get(0).refusalDetails());
         assertEquals(firstResponder.getUserId(), afterFirstHistory.get(0).respondedById());
         assertEquals(AssignmentStatus.PENDING.name(), afterFirstHistory.get(1).status());
         assertEquals(second.id(), afterFirstHistory.get(1).responsibleEntityId());
@@ -179,11 +181,10 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
                 .filter(item -> item.id().equals(second.id())).findFirst().orElseThrow().refused());
 
         Occurrence afterSecondRefusal = assignmentService.respond(secondResponder.getUserId(),
-                occurrenceId, new RespondAssignmentRequest(false, RefusalReason.TECHNICAL_LIMITATION,
-                        "Sem competência técnica"));
+                occurrenceId, new RespondAssignmentRequest(false, RefusalReason.INSUFFICIENT_INFORMATION,
+                        "Faltam informações para actuar"));
         assertNull(afterSecondRefusal.getResponsibleEntity());
         assertNull(afterSecondRefusal.getDerivation());
-        assertNull(afterSecondRefusal.getTeam());
         assertTrue(assignmentService.assignmentHistory(adminId, occurrenceId).stream()
                 .noneMatch(item -> AssignmentStatus.PENDING.name().equals(item.status())));
         assertTrue(assignmentService.eligibleEntities(adminId, occurrenceId).stream()
@@ -203,7 +204,7 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
     }
 
     @Test
-    void acceptanceRoutesToMostSpecificDerivationAndTriageSelectsTeam() {
+    void acceptanceRoutesToMostSpecificDerivationAndCanBeForwardedWithinEntity() {
         Category category = createCategory("Drenagem Pluvial");
         EntitySetup entity = createEntity("Entidade Encaminhamento", category.getCategoryId(),
                 districtScope(geo.districtId()));
@@ -215,55 +216,57 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         derivationService.addScope(entity.headUserId(), neighborhoodDerivation.id(),
                 neighborhoodScope(geo.maioNeighborhoodId()));
 
-        User manager = managerFor(entity, neighborhoodDerivation.id(), "GestorBairro",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
-        User otherManager = managerFor(entity, postDerivation.id(), "GestorPosto",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
-        RoleResponse memberRole = createEntityRole(entity.id(), entity.headUserId(), "Membro",
-                "VIEW_TEAM_OCCURRENCES");
-        User member = createEntityUser(entity.headUserId(), entity.id(), "MembroEquipa",
-                memberRole.id(), neighborhoodDerivation.id(), null);
-        TeamResponse firstTeam = createTeam(neighborhoodDerivation.id(), entity.headUserId(), "Equipa A");
-        TeamResponse secondTeam = createTeam(neighborhoodDerivation.id(), entity.headUserId(), "Equipa B");
-        TeamResponse foreignTeam = createTeam(postDerivation.id(), entity.headUserId(), "Equipa Posto");
+        User neighborhoodManager = managerFor(entity, neighborhoodDerivation.id(), "GestorBairro",
+                "FORWARD_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
+        User postManager = managerFor(entity, postDerivation.id(), "GestorPosto",
+                "FORWARD_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
+        RoleResponse viewerRole = createEntityRole(entity.id(), entity.headUserId(), "Membro",
+                "VIEW_DERIVATION_OCCURRENCES");
+        User neighborhoodViewer = createEntityUser(entity.headUserId(), entity.id(), "VisualizadorBairro",
+                viewerRole.id(), neighborhoodDerivation.id());
 
         Occurrence occurrence = createOccurrenceAt(category, false);
         String occurrenceId = occurrence.getOccurrenceId();
         assignmentService.respond(responder.getUserId(), occurrenceId,
                 new RespondAssignmentRequest(true, null, null));
-        Occurrence accepted = occurrenceService.getById(responder.getUserId(), occurrenceId);
+        Occurrence accepted = occurrenceService.getById(neighborhoodManager.getUserId(), occurrenceId);
         assertEquals(neighborhoodDerivation.id(), accepted.getDerivation().getDerivationId());
         assertNull(accepted.getRoutingIssue());
-        assertNull(accepted.getTeam());
 
-        assertThrows(BadRequestException.class, () -> assignmentService.selectTeam(
-                manager.getUserId(), occurrenceId, new SelectTeamRequest(foreignTeam.id())));
-        assertThrows(ForbiddenException.class, () -> assignmentService.selectTeam(
-                otherManager.getUserId(), occurrenceId, new SelectTeamRequest(firstTeam.id())));
-        assertThrows(ForbiddenException.class, () -> assignmentService.selectTeam(
-                member.getUserId(), occurrenceId, new SelectTeamRequest(firstTeam.id())));
+        assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
+                postManager.getUserId(), occurrenceId));
+        assertThrows(ForbiddenException.class, () -> assignmentService.forward(
+                neighborhoodViewer.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(postDerivation.id(), null, "Mudança", "Detalhe")));
 
-        Occurrence withFirstTeam = assignmentService.selectTeam(manager.getUserId(), occurrenceId,
-                new SelectTeamRequest(firstTeam.id()));
-        assertEquals(firstTeam.id(), withFirstTeam.getTeam().getTeamId());
-        Occurrence withSecondTeam = assignmentService.selectTeam(manager.getUserId(), occurrenceId,
-                new SelectTeamRequest(secondTeam.id()));
-        assertEquals(secondTeam.id(), withSecondTeam.getTeam().getTeamId());
-        List<mz.co.zelaurbana.dto.TeamAssignmentResponse> triageHistory = assignmentService
-                .teamAssignmentHistory(manager.getUserId(), occurrenceId);
-        assertEquals(2, triageHistory.size());
-        assertEquals(firstTeam.id(), triageHistory.get(0).teamId());
-        assertEquals(secondTeam.id(), triageHistory.get(1).teamId());
-        assertEquals(manager.getUserId(), triageHistory.get(0).assignedById());
-        assertEquals(manager.getUserId(), triageHistory.get(1).assignedById());
+        Occurrence forwarded = assignmentService.forward(neighborhoodManager.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(postDerivation.id(), null,
+                        "Fora do âmbito do bairro", "Reencaminhado para o posto"));
+        assertEquals(postDerivation.id(), forwarded.getDerivation().getDerivationId());
+        assertNull(forwarded.getRoutingIssue());
 
-        assertThrows(ConflictException.class, () -> assignmentService.selectTeam(
-                manager.getUserId(), occurrenceId, new SelectTeamRequest(secondTeam.id())));
-        assertEquals(2, assignmentService.teamAssignmentHistory(manager.getUserId(), occurrenceId).size());
+        List<OccurrenceReferralResponse> referrals = assignmentService.referralHistory(
+                postManager.getUserId(), occurrenceId);
+        assertEquals(1, referrals.size());
+        OccurrenceReferralResponse referral = referrals.get(0);
+        assertEquals(entity.id(), referral.fromEntityId());
+        assertEquals(neighborhoodDerivation.id(), referral.fromDerivationId());
+        assertEquals(entity.id(), referral.toEntityId());
+        assertEquals(postDerivation.id(), referral.toDerivationId());
+        assertEquals("Fora do âmbito do bairro", referral.reason());
+        assertEquals("Reencaminhado para o posto", referral.description());
+        assertEquals(neighborhoodManager.getUserId(), referral.referredById());
+
+        assertThrows(BadRequestException.class, () -> assignmentService.forward(
+                postManager.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(postDerivation.id(), null, "Repetido", null)));
+        assertThrows(ForbiddenException.class, () -> assignmentService.forward(
+                neighborhoodManager.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(postDerivation.id(), null, "Sem acesso", null)));
     }
 
     @Test
-    void routingReportsNoCompatibleDerivationWithoutAssigningTeam() {
+    void routingReportsNoCompatibleDerivationWithoutAssigningInactiveDerivations() {
         Category category = createCategory("Limpeza");
         EntitySetup entity = createEntity("Entidade Sem Derivação Compatível", category.getCategoryId(),
                 districtScope(geo.districtId()));
@@ -271,8 +274,10 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         DerivationResponse postDerivation = createDerivation(entity.id(), entity.headUserId(), "Posto");
         derivationService.addScope(entity.headUserId(), postDerivation.id(),
                 postScope(geo.infulenePostId()));
-        User manager = managerFor(entity, postDerivation.id(), "GestorSemCobertura",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
+        DerivationResponse inactiveDerivation = derivationService.create(entity.headUserId(), entity.id(),
+                new DerivationRequest("Inactiva", "Derivação desactivada", null, "840000000", false));
+        derivationService.addScope(entity.headUserId(), inactiveDerivation.id(),
+                postScope(geo.bunhicaPostId()));
 
         Occurrence occurrence = createOccurrenceAt(category, true);
         String occurrenceId = occurrence.getOccurrenceId();
@@ -281,11 +286,7 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         Occurrence accepted = occurrenceService.getById(responder.getUserId(), occurrenceId);
 
         assertNull(accepted.getDerivation());
-        assertNull(accepted.getTeam());
         assertEquals(RoutingIssue.NO_COMPATIBLE_DERIVATION, accepted.getRoutingIssue());
-        assertThrows(BadRequestException.class, () -> assignmentService.selectTeam(
-                manager.getUserId(), occurrenceId, new SelectTeamRequest(
-                        createTeam(postDerivation.id(), entity.headUserId(), "Equipa Inutilizada").id())));
     }
 
     @Test
@@ -315,7 +316,7 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
     }
 
     @Test
-    void teamMembersSeeTeamOccurrencesAndLeadersUpdateStatusWithHistory() {
+    void occurrenceVisibilityIsLimitedToAssignedDerivationWithoutHierarchyOrEntityHeadBypass() {
         Category category = createCategory("Transporte Público");
         EntitySetup entity = createEntity("Entidade Visibilidade", category.getCategoryId(),
                 districtScope(geo.districtId()));
@@ -323,51 +324,42 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
                 districtScope(geo.otherDistrictId()));
         User responder = responderFor(entity, "Visibilidade");
         User otherEntityResponder = responderFor(otherEntity, "Vizinha");
-        DerivationResponse derivation = createDerivation(entity.id(), entity.headUserId(), "Derivação");
-        derivationService.addScope(entity.headUserId(), derivation.id(), districtScope(geo.districtId()));
-        User manager = managerFor(entity, derivation.id(), "GestorVisibilidade",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
 
-        TeamResponse team = createTeam(derivation.id(), entity.headUserId(), "Equipa Titular");
-        TeamResponse otherTeam = createTeam(derivation.id(), entity.headUserId(), "Equipa Vizinha");
-        RoleResponse leaderRole = createEntityRole(entity.id(), entity.headUserId(), "ChefeEquipa",
-                "VIEW_TEAM_OCCURRENCES", "UPDATE_OCCURRENCE_STATUS");
-        RoleResponse memberRole = createEntityRole(entity.id(), entity.headUserId(), "MembroEquipa",
-                "VIEW_TEAM_OCCURRENCES");
-        User leader = createEntityUser(entity.headUserId(), entity.id(), "LíderVisibilidade",
-                leaderRole.id(), null, team.id());
-        teamService.assignLeader(entity.headUserId(), team.id(), new TeamLeaderRequest(leader.getUserId()));
-        User member = createEntityUser(entity.headUserId(), entity.id(), "MembroVisibilidade",
-                memberRole.id(), null, team.id());
-        User otherTeamMember = createEntityUser(entity.headUserId(), entity.id(), "MembroOutraEquipa",
-                memberRole.id(), null, otherTeam.id());
-        User otherLeader = createEntityUser(entity.headUserId(), entity.id(), "LíderOutraEquipa",
-                leaderRole.id(), null, otherTeam.id());
+        DerivationResponse parentDerivation = createDerivation(entity.id(), entity.headUserId(), "Distrito");
+        derivationService.addScope(entity.headUserId(), parentDerivation.id(),
+                districtScope(geo.districtId()));
+        DerivationResponse childDerivation = derivationService.create(entity.headUserId(), entity.id(),
+                new DerivationRequest("Bairro", "Derivação filha", parentDerivation.id(),
+                        "840000000", true));
+        derivationService.addScope(entity.headUserId(), childDerivation.id(),
+                neighborhoodScope(geo.maioNeighborhoodId()));
+
+        User parentManager = managerFor(entity, parentDerivation.id(), "GestorDistrito",
+                "VIEW_DERIVATION_OCCURRENCES", "UPDATE_OCCURRENCE_STATUS");
+        User childManager = managerFor(entity, childDerivation.id(), "GestorBairro",
+                "VIEW_DERIVATION_OCCURRENCES", "UPDATE_OCCURRENCE_STATUS");
         RoleResponse noPermissionRole = createGlobalRole("SEM_PERMISSAO_VISIBILIDADE");
-        User noPermissionUser = createUser("sem.permissao@teste.mz", noPermissionRole.id(), null, null, null);
+        User noPermissionUser = createUser("sem.permissao@teste.mz", noPermissionRole.id(), null, null);
 
         Occurrence occurrence = createOccurrenceAt(category, false);
         String occurrenceId = occurrence.getOccurrenceId();
         assignmentService.respond(responder.getUserId(), occurrenceId,
                 new RespondAssignmentRequest(true, null, null));
-        assignmentService.selectTeam(manager.getUserId(), occurrenceId, new SelectTeamRequest(team.id()));
+        Occurrence accepted = occurrenceService.getById(childManager.getUserId(), occurrenceId);
+        assertEquals(childDerivation.id(), accepted.getDerivation().getDerivationId());
 
-        assertTrue(occurrenceService.getAllOccurrences(member.getUserId()).stream()
+        assertTrue(occurrenceService.getAllOccurrences(childManager.getUserId()).stream()
                 .anyMatch(item -> item.getOccurrenceId().equals(occurrenceId)));
-        assertNotNull(occurrenceService.getById(member.getUserId(), occurrenceId));
-        assertTrue(occurrenceService.getAllOccurrences(leader.getUserId()).stream()
-                .anyMatch(item -> item.getOccurrenceId().equals(occurrenceId)));
-        assertNotNull(occurrenceService.getById(manager.getUserId(), occurrenceId));
-        assertNotNull(occurrenceService.getById(responder.getUserId(), occurrenceId));
-        assertNotNull(occurrenceService.getById(entity.headUserId(), occurrenceId));
-        assertNotNull(occurrenceService.getById(adminId, occurrenceId));
+        assertNotNull(occurrenceService.getById(childManager.getUserId(), occurrenceId));
 
-        assertFalse(occurrenceService.getAllOccurrences(otherTeamMember.getUserId()).stream()
+        assertFalse(occurrenceService.getAllOccurrences(parentManager.getUserId()).stream()
                 .anyMatch(item -> item.getOccurrenceId().equals(occurrenceId)));
         assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
-                otherTeamMember.getUserId(), occurrenceId));
-        assertFalse(occurrenceService.getAllOccurrences(otherEntityResponder.getUserId()).stream()
-                .anyMatch(item -> item.getOccurrenceId().equals(occurrenceId)));
+                parentManager.getUserId(), occurrenceId));
+        assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
+                entity.headUserId(), occurrenceId));
+        assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
+                responder.getUserId(), occurrenceId));
         assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
                 otherEntityResponder.getUserId(), occurrenceId));
         assertThrows(ForbiddenException.class, () -> occurrenceService.getAllOccurrences(
@@ -376,33 +368,33 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         UpdateOccurrenceRequest statusOnly = new UpdateOccurrenceRequest(
                 null, null, null, null, null, null, OccurrenceStatus.IN_PROGRESS);
         assertThrows(ForbiddenException.class, () -> occurrenceService.updateOccurrence(
-                member.getUserId(), occurrenceId, statusOnly));
+                parentManager.getUserId(), occurrenceId, statusOnly));
         assertThrows(ForbiddenException.class, () -> occurrenceService.updateOccurrence(
-                otherLeader.getUserId(), occurrenceId, statusOnly));
+                responder.getUserId(), occurrenceId, statusOnly));
         assertThrows(ForbiddenException.class, () -> occurrenceService.updateOccurrence(
-                leader.getUserId(), occurrenceId,
+                childManager.getUserId(), occurrenceId,
                 new UpdateOccurrenceRequest("Título", null, null, null, null, null, null)));
 
         Occurrence inProgress = occurrenceService.updateOccurrence(
-                leader.getUserId(), occurrenceId, statusOnly);
+                childManager.getUserId(), occurrenceId, statusOnly);
         assertEquals(OccurrenceStatus.IN_PROGRESS, inProgress.getStatus());
 
-        Occurrence resolved = assignmentService.updateStatus(leader.getUserId(), occurrenceId,
-                new UpdateOccurrenceStatusRequest(OccurrenceStatus.RESOLVED, "Trabalho concluído"));
+        Occurrence resolved = assignmentService.updateStatus(childManager.getUserId(), occurrenceId,
+                new UpdateOccurrenceStatusRequest(OccurrenceStatus.RESOLVED, "Resposta concluída"));
         assertEquals(OccurrenceStatus.RESOLVED, resolved.getStatus());
 
         List<StatusHistoryResponse> history = assignmentService.statusHistory(
-                member.getUserId(), occurrenceId);
+                childManager.getUserId(), occurrenceId);
         assertEquals(2, history.size());
         assertEquals("PENDING", history.get(0).lastStatus());
         assertEquals("IN_PROGRESS", history.get(0).newStatus());
-        assertEquals(leader.getUserId(), history.get(0).changedById());
+        assertEquals(childManager.getUserId(), history.get(0).changedById());
         assertEquals("IN_PROGRESS", history.get(1).lastStatus());
         assertEquals("RESOLVED", history.get(1).newStatus());
-        assertEquals("Trabalho concluído", history.get(1).reason());
-        assertEquals(leader.getUserId(), history.get(1).changedById());
+        assertEquals("Resposta concluída", history.get(1).reason());
+        assertEquals(childManager.getUserId(), history.get(1).changedById());
         assertThrows(ForbiddenException.class, () -> assignmentService.statusHistory(
-                otherTeamMember.getUserId(), occurrenceId));
+                parentManager.getUserId(), occurrenceId));
     }
 
     @Test
@@ -414,22 +406,19 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
         User responder = responderFor(entity, "Edicao");
         DerivationResponse derivation = createDerivation(entity.id(), entity.headUserId(), "Derivação Geral");
         derivationService.addScope(entity.headUserId(), derivation.id(), districtScope(geo.districtId()));
-        User manager = managerFor(entity, derivation.id(), "GestorEdicao",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
-        TeamResponse team = createTeam(derivation.id(), entity.headUserId(), "Equipa Edição");
 
         Occurrence occurrence = createOccurrenceAt(category, false);
         String occurrenceId = occurrence.getOccurrenceId();
         assignmentService.respond(responder.getUserId(), occurrenceId,
                 new RespondAssignmentRequest(true, null, null));
-        assignmentService.selectTeam(manager.getUserId(), occurrenceId, new SelectTeamRequest(team.id()));
+        Occurrence accepted = occurrenceService.getById(adminId, occurrenceId);
+        assertEquals(derivation.id(), accepted.getDerivation().getDerivationId());
 
         Occurrence moved = occurrenceService.updateOccurrence(adminId, occurrenceId,
                 new UpdateOccurrenceRequest(null, null, null, null,
                         geo.bunhicaLatitude(), geo.bunhicaLongitude(), null));
         assertEquals(entity.id(), moved.getResponsibleEntity().getResponsibleId());
         assertEquals(derivation.id(), moved.getDerivation().getDerivationId());
-        assertNull(moved.getTeam());
         assertNull(moved.getRoutingIssue());
 
         Occurrence recategorized = occurrenceService.updateOccurrence(adminId, occurrenceId,
@@ -437,23 +426,87 @@ class OccurrenceDistributionIntegrationTests extends InstitutionalIntegrationTes
                         null, null, null));
         assertNull(recategorized.getResponsibleEntity());
         assertNull(recategorized.getDerivation());
-        assertNull(recategorized.getTeam());
         List<OccurrenceAssignment> assignments = assignmentRepository
                 .findByOccurrence_OccurrenceIdOrderByAssignmentIdAsc(occurrenceId);
         assertEquals(AssignmentStatus.CANCELLED, assignments.get(0).getStatus());
         assertTrue(assignments.stream().noneMatch(item -> item.getStatus() == AssignmentStatus.PENDING));
     }
 
+    @Test
+    void forwardingToAnotherEligibleEntityCreatesPendingAssignmentAndReferral() {
+        Category category = createCategory("Vias Secundárias");
+        EntitySetup first = createEntity("Entidade Origem", category.getCategoryId(),
+                districtScope(geo.districtId()));
+        EntitySetup second = createEntity("Entidade Destino", category.getCategoryId(),
+                districtScope(geo.districtId()));
+        EntitySetup ineligible = createEntity("Entidade Inelegível",
+                createCategory("Categoria Alheia").getCategoryId(), districtScope(geo.districtId()));
+        User firstResponder = responderFor(first, "Origem");
+        User secondResponder = responderFor(second, "Destino");
+
+        DerivationResponse firstDerivation = createDerivation(first.id(), first.headUserId(), "Origem D");
+        derivationService.addScope(first.headUserId(), firstDerivation.id(),
+                districtScope(geo.districtId()));
+        DerivationResponse secondDerivation = createDerivation(second.id(), second.headUserId(), "Destino D");
+        derivationService.addScope(second.headUserId(), secondDerivation.id(),
+                districtScope(geo.districtId()));
+        User firstManager = managerFor(first, firstDerivation.id(), "GestorOrigem",
+                "FORWARD_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
+
+        Occurrence occurrence = createOccurrenceAt(category, false);
+        String occurrenceId = occurrence.getOccurrenceId();
+        assignmentService.selectEntity(adminId, occurrenceId, new SelectEntityRequest(first.id()));
+        assignmentService.respond(firstResponder.getUserId(), occurrenceId,
+                new RespondAssignmentRequest(true, null, null));
+
+        assertThrows(BadRequestException.class, () -> assignmentService.forward(
+                firstManager.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(null, ineligible.id(), "Fora", "Entidade inelegível")));
+
+        Occurrence forwarded = assignmentService.forward(firstManager.getUserId(), occurrenceId,
+                new ForwardOccurrenceRequest(secondDerivation.id(), second.id(),
+                        "Competência da outra entidade", "Reencaminhamento institucional"));
+        assertEquals(second.id(), forwarded.getResponsibleEntity().getResponsibleId());
+        assertNull(forwarded.getDerivation());
+        assertNull(forwarded.getRoutingIssue());
+
+        List<OccurrenceAssignmentResponse> assignments = assignmentService
+                .assignmentHistory(adminId, occurrenceId);
+        assertEquals(2, assignments.size());
+        assertEquals(AssignmentStatus.ACCEPTED.name(), assignments.get(0).status());
+        assertEquals(AssignmentStatus.PENDING.name(), assignments.get(1).status());
+        assertEquals(second.id(), assignments.get(1).responsibleEntityId());
+        assertEquals(firstManager.getUserId(), assignments.get(1).assignedById());
+
+        List<OccurrenceReferralResponse> referrals = assignmentService
+                .referralHistory(adminId, occurrenceId);
+        assertEquals(1, referrals.size());
+        assertEquals(first.id(), referrals.get(0).fromEntityId());
+        assertEquals(firstDerivation.id(), referrals.get(0).fromDerivationId());
+        assertEquals(second.id(), referrals.get(0).toEntityId());
+        assertEquals(secondDerivation.id(), referrals.get(0).toDerivationId());
+        assertEquals(firstManager.getUserId(), referrals.get(0).referredById());
+
+        assertThrows(ForbiddenException.class, () -> occurrenceService.getById(
+                firstManager.getUserId(), occurrenceId));
+
+        Occurrence acceptedBySecond = assignmentService.respond(secondResponder.getUserId(),
+                occurrenceId, new RespondAssignmentRequest(true, null, null));
+        assertEquals(secondDerivation.id(), acceptedBySecond.getDerivation().getDerivationId());
+        assertEquals(second.id(), acceptedBySecond.getResponsibleEntity().getResponsibleId());
+        assertEquals(1, assignmentService.referralHistory(adminId, occurrenceId).size());
+    }
+
     private User responderFor(EntitySetup entity, String label) {
         RoleResponse role = createEntityRole(entity.id(), entity.headUserId(),
                 "Respondente " + label, "RESPOND_ASSIGNED_OCCURRENCE");
-        return createEntityUser(entity.headUserId(), entity.id(), label, role.id(), null, null);
+        return createEntityUser(entity.headUserId(), entity.id(), label, role.id(), null);
     }
 
     private User managerFor(EntitySetup entity, Long derivationId, String label, String... permissions) {
         RoleResponse role = createEntityRole(entity.id(), entity.headUserId(),
                 "Gestor " + label, permissions);
         return createEntityUser(entity.headUserId(), entity.id(), label,
-                role.id(), derivationId, null);
+                role.id(), derivationId);
     }
 }

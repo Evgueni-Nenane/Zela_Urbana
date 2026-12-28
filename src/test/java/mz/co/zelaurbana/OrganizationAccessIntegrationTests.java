@@ -12,8 +12,6 @@ import mz.co.zelaurbana.dto.RoleRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
-import mz.co.zelaurbana.dto.TeamLeaderRequest;
-import mz.co.zelaurbana.dto.TeamResponse;
 import mz.co.zelaurbana.dto.UpdateUserRequest;
 import mz.co.zelaurbana.dto.UserOrganizationRequest;
 import mz.co.zelaurbana.entity.Category;
@@ -24,7 +22,6 @@ import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.exception.BadRequestException;
 import mz.co.zelaurbana.exception.ConflictException;
 import mz.co.zelaurbana.exception.ForbiddenException;
-import mz.co.zelaurbana.service.UserService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,10 +84,13 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         List<PermissionResponse> headPermissions = roleService.listPermissions(headId);
         assertFalse(headPermissions.isEmpty());
         assertTrue(headPermissions.stream().allMatch(PermissionResponse::entityAssignable));
+        assertTrue(headPermissions.stream().anyMatch(item -> item.name().equals("FORWARD_OCCURRENCE")));
+        assertFalse(headPermissions.stream().anyMatch(item -> item.name().equals("TRIAGE_OCCURRENCE")));
+        assertFalse(headPermissions.stream().anyMatch(item -> item.name().equals("VIEW_TEAM_OCCURRENCES")));
         assertFalse(headPermissions.stream().anyMatch(item -> item.name().equals("MANAGE_USERS")));
 
         List<PermissionResponse> adminPermissions = roleService.listPermissions(adminId);
-        assertEquals(12, adminPermissions.size());
+        assertEquals(11, adminPermissions.size());
         assertTrue(adminPermissions.stream().anyMatch(item -> item.name().equals("MANAGE_USERS")));
     }
 
@@ -107,7 +107,7 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
                 "RESPOND_ASSIGNED_OCCURRENCE");
 
         User userA = createEntityUser(entityA.headUserId(), entityA.id(), "UtilizadorA",
-                roleA.id(), null, null);
+                roleA.id(), null);
         assertEquals(entityA.id(), userA.getResponsibleEntity().getResponsibleId());
         assertEquals(roleA.id(), userA.getRole().getRoleId());
 
@@ -116,14 +116,14 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         assertThrows(ForbiddenException.class, () -> userService.createUser(
                 entityA.headUserId(), new mz.co.zelaurbana.dto.CreateUserRequest(
                         "Nome", "Global", "global@teste.mz", "840000000", "Password1",
-                        globalRole.id(), null, null, null, true)));
+                        globalRole.id(), null, null, true)));
         assertThrows(BadRequestException.class, () -> userService.createUser(
                 entityA.headUserId(), new mz.co.zelaurbana.dto.CreateUserRequest(
                         "Nome", "Outra", "outra@teste.mz", "840000000", "Password1",
-                        roleB.id(), null, null, null, true)));
+                        roleB.id(), null, null, true)));
 
         User userB = createEntityUser(entityB.headUserId(), entityB.id(), "UtilizadorB",
-                roleB.id(), null, null);
+                roleB.id(), null);
         assertThrows(ForbiddenException.class, () -> userService.updateUser(
                 entityA.headUserId(), userB.getUserId(),
                 new UpdateUserRequest("Alterado", null, null, null, null, null, null)));
@@ -152,7 +152,7 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
     }
 
     @Test
-    void userOrganizationRespectsTeamDerivationAndEntityRules() {
+    void userOrganizationRespectsDerivationAndEntityRules() {
         Category category = createCategory("Vias");
         EntitySetup entityA = createEntity("Entidade Organização", category.getCategoryId(),
                 districtScope(geo.districtId()));
@@ -162,56 +162,45 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
                 "RESPOND_ASSIGNED_OCCURRENCE");
         DerivationResponse derivation1 = createDerivation(entityA.id(), entityA.headUserId(), "D1");
         DerivationResponse derivation2 = createDerivation(entityA.id(), entityA.headUserId(), "D2");
-        TeamResponse team1 = createTeam(derivation1.id(), entityA.headUserId(), "Equipa 1");
-        TeamResponse team2 = createTeam(derivation2.id(), entityA.headUserId(), "Equipa 2");
         DerivationResponse derivationB = createDerivation(entityB.id(), entityB.headUserId(), "DB");
-        TeamResponse teamB = createTeam(derivationB.id(), entityB.headUserId(), "Equipa B");
 
         User user = createEntityUser(entityA.headUserId(), entityA.id(), "Operacional",
-                roleA.id(), null, null);
+                roleA.id(), null);
 
         User placed = userService.updateOrganization(entityA.headUserId(), user.getUserId(),
-                new UserOrganizationRequest(null, team1.id()));
-        assertEquals(team1.id(), placed.getTeam().getTeamId());
+                new UserOrganizationRequest(derivation1.id()));
         assertEquals(derivation1.id(), placed.getDerivation().getDerivationId());
 
-        teamService.assignLeader(entityA.headUserId(), team1.id(),
-                new TeamLeaderRequest(user.getUserId()));
         User moved = userService.updateOrganization(entityA.headUserId(), user.getUserId(),
-                new UserOrganizationRequest(null, team2.id()));
-        assertEquals(team2.id(), moved.getTeam().getTeamId());
+                new UserOrganizationRequest(derivation2.id()));
         assertEquals(derivation2.id(), moved.getDerivation().getDerivationId());
-        TeamResponse team1AfterMove = teamService.listByDerivation(entityA.headUserId(), derivation1.id())
-                .stream().filter(item -> item.id().equals(team1.id())).findFirst().orElseThrow();
-        assertNull(team1AfterMove.leaderId());
 
         assertThrows(BadRequestException.class, () -> userService.updateOrganization(
                 entityA.headUserId(), user.getUserId(),
-                new UserOrganizationRequest(derivation1.id(), team2.id())));
-        assertThrows(BadRequestException.class, () -> userService.updateOrganization(
-                entityA.headUserId(), user.getUserId(),
-                new UserOrganizationRequest(derivationB.id(), null)));
-        assertThrows(BadRequestException.class, () -> userService.updateOrganization(
-                entityA.headUserId(), user.getUserId(),
-                new UserOrganizationRequest(null, teamB.id())));
+                new UserOrganizationRequest(derivationB.id())));
+        assertThrows(BadRequestException.class, () -> userService.createUser(
+                entityA.headUserId(), new mz.co.zelaurbana.dto.CreateUserRequest(
+                        "Nome", "Derivação Alheia", "derivacao.alheia@teste.mz",
+                        "840000000", "Password1", roleA.id(), entityA.id(),
+                        derivationB.id(), true)));
 
         User citizen = userService.registerCitizen(new RegisterRequest(
                 "Cidadão", "Sem Entidade", "cidadao.org@teste.mz", "840000000", "Password1"));
         assertNull(citizen.getResponsibleEntity());
         assertThrows(BadRequestException.class, () -> userService.updateOrganization(
-                adminId, citizen.getUserId(), new UserOrganizationRequest(null, team1.id())));
+                adminId, citizen.getUserId(), new UserOrganizationRequest(derivation1.id())));
         assertThrows(BadRequestException.class, () -> userService.createUser(adminId,
                 new mz.co.zelaurbana.dto.CreateUserRequest(
                         "Sem", "Entidade", "sem.entidade@teste.mz", "840000000", "Password1",
-                        createGlobalRole("GLOBAL_SEM_ENTIDADE").id(), null, null, team1.id(), true)));
+                        createGlobalRole("GLOBAL_SEM_ENTIDADE").id(), null, derivation1.id(), true)));
 
         User headPlaced = userService.updateOrganization(entityA.headUserId(), entityA.headUserId(),
-                new UserOrganizationRequest(derivation1.id(), null));
+                new UserOrganizationRequest(derivation1.id()));
         assertEquals(derivation1.id(), headPlaced.getDerivation().getDerivationId());
     }
 
     @Test
-    void userTransferPreservesHistoryAndClearsTeamLeadership() {
+    void userTransferPreservesHistoryAndClearsDerivation() {
         Category category = createCategory("Mobilidade");
         EntitySetup entityA = createEntity("Entidade Transferência A", category.getCategoryId(),
                 districtScope(geo.districtId()));
@@ -221,56 +210,44 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         DerivationResponse derivation = createDerivation(entityA.id(), entityA.headUserId(), "D");
         derivationService.addScope(entityA.headUserId(), derivation.id(),
                 districtScope(geo.districtId()));
-        TeamResponse team = createTeam(derivation.id(), entityA.headUserId(), "Equipa");
 
-        RoleResponse leaderRole = createEntityRole(entityA.id(), entityA.headUserId(), "Chefe Equipa",
-                "RESPOND_ASSIGNED_OCCURRENCE", "VIEW_TEAM_OCCURRENCES", "UPDATE_OCCURRENCE_STATUS");
-        RoleResponse managerRole = createEntityRole(entityA.id(), entityA.headUserId(), "Gestor",
-                "TRIAGE_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES");
+        RoleResponse operatorRole = createEntityRole(entityA.id(), entityA.headUserId(), "Operacional",
+                "RESPOND_ASSIGNED_OCCURRENCE", "VIEW_DERIVATION_OCCURRENCES",
+                "UPDATE_OCCURRENCE_STATUS");
         RoleResponse roleB = createEntityRole(entityB.id(), entityB.headUserId(), "Operacional B",
                 "RESPOND_ASSIGNED_OCCURRENCE");
 
-        User leader = createEntityUser(entityA.headUserId(), entityA.id(), "Líder",
-                leaderRole.id(), null, team.id());
-        teamService.assignLeader(entityA.headUserId(), team.id(),
-                new TeamLeaderRequest(leader.getUserId()));
-        User manager = createEntityUser(entityA.headUserId(), entityA.id(), "Gestor",
-                managerRole.id(), derivation.id(), null);
+        User operator = createEntityUser(entityA.headUserId(), entityA.id(), "Operador",
+                operatorRole.id(), derivation.id());
 
         Occurrence occurrence = createOccurrenceAt(category, false);
         assertEquals(entityA.id(), occurrence.getResponsibleEntity().getResponsibleId());
-        assignmentService.respond(leader.getUserId(), occurrence.getOccurrenceId(),
+        assignmentService.respond(operator.getUserId(), occurrence.getOccurrenceId(),
                 new mz.co.zelaurbana.dto.RespondAssignmentRequest(true, null, null));
-        assignmentService.selectTeam(manager.getUserId(), occurrence.getOccurrenceId(),
-                new mz.co.zelaurbana.dto.SelectTeamRequest(team.id()));
-        assignmentService.updateStatus(leader.getUserId(), occurrence.getOccurrenceId(),
+        assignmentService.updateStatus(operator.getUserId(), occurrence.getOccurrenceId(),
                 new mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest(
-                        OccurrenceStatus.IN_PROGRESS, "Em execução"));
+                        OccurrenceStatus.IN_PROGRESS, "Em acompanhamento"));
 
         List<StatusHistory> beforeTransfer = statusHistoryRepository
                 .findByOccurrence_OccurrenceIdOrderByStatusHistoryIdAsc(occurrence.getOccurrenceId());
         assertEquals(1, beforeTransfer.size());
-        assertEquals(leader.getUserId(), beforeTransfer.get(0).getChangedBy().getUserId());
+        assertEquals(operator.getUserId(), beforeTransfer.get(0).getChangedBy().getUserId());
 
-        User transferred = userService.updateUser(adminId, leader.getUserId(),
+        User transferred = userService.updateUser(adminId, operator.getUserId(),
                 new UpdateUserRequest(null, null, null, null,
                         roleB.id(), entityB.id(), null));
         assertEquals(entityB.id(), transferred.getResponsibleEntity().getResponsibleId());
         assertEquals(roleB.id(), transferred.getRole().getRoleId());
-        assertNull(transferred.getTeam());
         assertNull(transferred.getDerivation());
-        TeamResponse oldTeam = teamService.listByDerivation(entityA.headUserId(), derivation.id())
-                .stream().filter(item -> item.id().equals(team.id())).findFirst().orElseThrow();
-        assertNull(oldTeam.leaderId());
 
         List<StatusHistory> afterTransfer = statusHistoryRepository
                 .findByOccurrence_OccurrenceIdOrderByStatusHistoryIdAsc(occurrence.getOccurrenceId());
         assertEquals(1, afterTransfer.size());
-        assertEquals(leader.getUserId(), afterTransfer.get(0).getChangedBy().getUserId());
-        assertTrue(assignmentRepository.existsByRespondedBy_UserId(leader.getUserId()));
-        assertTrue(teamAssignmentRepository.existsByAssignedBy_UserId(manager.getUserId()));
+        assertEquals(operator.getUserId(), afterTransfer.get(0).getChangedBy().getUserId());
+        assertTrue(assignmentRepository.existsByRespondedBy_UserId(operator.getUserId()));
+        assertTrue(statusHistoryRepository.existsByChangedBy_UserId(operator.getUserId()));
 
-        assertThrows(ConflictException.class, () -> userService.deleteUser(adminId, leader.getUserId()));
+        assertThrows(ConflictException.class, () -> userService.deleteUser(adminId, operator.getUserId()));
     }
 
     @Test
@@ -282,10 +259,10 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         createGlobalRole("Gestor", "VIEW_ALL_OCCURRENCES");
         assertThrows(ConflictException.class, () -> createGlobalRole("gestor", "VIEW_ALL_OCCURRENCES"));
         RoleResponse entityRole = createEntityRole(entity.id(), entity.headUserId(), "Gestor",
-                "TRIAGE_OCCURRENCE");
+                "FORWARD_OCCURRENCE");
         assertThrows(ConflictException.class, () -> roleService.createEntityRole(
                 entity.headUserId(), entity.id(),
-                new RoleRequest("GESTOR", "Duplicada", permissionIds("TRIAGE_OCCURRENCE"))));
+                new RoleRequest("GESTOR", "Duplicada", permissionIds("FORWARD_OCCURRENCE"))));
 
         assertEquals(entity.id(), entityRole.entityId());
         assertThrows(ForbiddenException.class, () -> roleService.updateRole(adminId,
@@ -301,7 +278,7 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         assertThrows(ForbiddenException.class, () -> roleService.updateRole(
                 entity.headUserId(), adminRole.id(), new RoleRequest("Outro", null, null)));
 
-        createEntityUser(entity.headUserId(), entity.id(), "UtilizadorRole", entityRole.id(), null, null);
+        createEntityUser(entity.headUserId(), entity.id(), "UtilizadorRole", entityRole.id(), null);
         assertThrows(ConflictException.class, () -> roleService.deleteRole(
                 entity.headUserId(), entityRole.id()));
     }
@@ -325,7 +302,6 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         assertNull(citizen.getRole().getResponsibleEntity());
         assertNull(citizen.getResponsibleEntity());
         assertNull(citizen.getDerivation());
-        assertNull(citizen.getTeam());
     }
 
 }
