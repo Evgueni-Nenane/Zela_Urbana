@@ -85,51 +85,50 @@ public class AccessService {
         if (actor == null) {
             return false;
         }
-        if (hasAnyPermission(actor, Permissions.VIEW_ALL_OCCURRENCES, Permissions.MANAGE_OCCURRENCES,
-                Permissions.DISTRIBUTE_OCCURRENCE) || isOwnEntityHead(actor)) {
+        if (hasAnyPermission(actor, Permissions.VIEW_ALL_OCCURRENCES, Permissions.MANAGE_OCCURRENCES)) {
             return true;
         }
-        if (hasPermission(actor, Permissions.RESPOND_ASSIGNED_OCCURRENCE)
-                && actor.getResponsibleEntity() != null) {
+        if (hasPermission(actor, Permissions.DISTRIBUTE_OCCURRENCE)) {
             return true;
         }
         if (actor.getDerivation() != null && hasAnyPermission(actor,
-                Permissions.VIEW_DERIVATION_OCCURRENCES, Permissions.TRIAGE_OCCURRENCE)) {
+                Permissions.VIEW_DERIVATION_OCCURRENCES,
+                Permissions.RESPOND_ASSIGNED_OCCURRENCE,
+                Permissions.UPDATE_OCCURRENCE_STATUS,
+                Permissions.FORWARD_OCCURRENCE)) {
             return true;
         }
-        return actor.getTeam() != null && hasAnyPermission(actor,
-                Permissions.VIEW_TEAM_OCCURRENCES, Permissions.UPDATE_OCCURRENCE_STATUS);
+        return actor.getResponsibleEntity() != null
+                && hasPermission(actor, Permissions.RESPOND_ASSIGNED_OCCURRENCE);
     }
 
     public boolean canViewOccurrence(User actor, Occurrence occurrence) {
         if (actor == null || occurrence == null) {
             return false;
         }
-        if (hasAnyPermission(actor, Permissions.VIEW_ALL_OCCURRENCES, Permissions.MANAGE_OCCURRENCES,
-                Permissions.DISTRIBUTE_OCCURRENCE)) {
+        if (hasAnyPermission(actor, Permissions.VIEW_ALL_OCCURRENCES, Permissions.MANAGE_OCCURRENCES)) {
             return true;
         }
-        boolean sameEntity = occurrence.getResponsibleEntity() != null
-                && actor.getResponsibleEntity() != null
-                && occurrence.getResponsibleEntity().getResponsibleId()
-                        .equals(actor.getResponsibleEntity().getResponsibleId());
-        if (sameEntity && (isOwnEntityHead(actor)
-                || hasPermission(actor, Permissions.RESPOND_ASSIGNED_OCCURRENCE))) {
+        // A distribuição institucional trabalha apenas ocorrências sem entidade atribuída.
+        if (hasPermission(actor, Permissions.DISTRIBUTE_OCCURRENCE)
+                && occurrence.getResponsibleEntity() == null) {
             return true;
         }
-        boolean sameDerivation = occurrence.getDerivation() != null
-                && actor.getDerivation() != null
+        if (actor.getDerivation() != null && occurrence.getDerivation() != null
                 && occurrence.getDerivation().getDerivationId()
-                        .equals(actor.getDerivation().getDerivationId());
-        if (sameDerivation && hasAnyPermission(actor,
-                Permissions.VIEW_DERIVATION_OCCURRENCES, Permissions.TRIAGE_OCCURRENCE)) {
+                        .equals(actor.getDerivation().getDerivationId())
+                && hasAnyPermission(actor,
+                        Permissions.VIEW_DERIVATION_OCCURRENCES,
+                        Permissions.RESPOND_ASSIGNED_OCCURRENCE,
+                        Permissions.UPDATE_OCCURRENCE_STATUS,
+                        Permissions.FORWARD_OCCURRENCE)) {
             return true;
         }
-        boolean sameTeam = occurrence.getTeam() != null
-                && actor.getTeam() != null
-                && occurrence.getTeam().getTeamId().equals(actor.getTeam().getTeamId());
-        return sameTeam && hasAnyPermission(actor,
-                Permissions.VIEW_TEAM_OCCURRENCES, Permissions.UPDATE_OCCURRENCE_STATUS);
+        // A entidade responde enquanto a ocorrência ainda não foi encaminhada para uma derivação.
+        return occurrence.getDerivation() == null
+                && occurrence.getResponsibleEntity() != null
+                && belongsToEntity(actor, occurrence.getResponsibleEntity().getResponsibleId())
+                && hasPermission(actor, Permissions.RESPOND_ASSIGNED_OCCURRENCE);
     }
 
     public void requireCanViewOccurrence(User actor, Occurrence occurrence) {

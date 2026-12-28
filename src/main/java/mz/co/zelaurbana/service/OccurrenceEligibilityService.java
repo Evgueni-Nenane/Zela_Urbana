@@ -98,6 +98,9 @@ public class OccurrenceEligibilityService {
         List<DerivationMatch> matches = new ArrayList<>();
         for (Derivation derivation : derivationRepository
                 .findByResponsibleEntity_ResponsibleId(entity.getResponsibleId())) {
+            if (!derivation.isActive()) {
+                continue;
+            }
             int bestSpecificity = -1;
             for (DerivationScope scope : derivationScopeRepository
                     .findByDerivation_DerivationId(derivation.getDerivationId())) {

@@ -73,10 +73,6 @@ public class Occurrence implements Serializable {
     @JoinColumn(name = "derivation_id")
     private Derivation derivation;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "team_id")
-    private OperationalTeam team;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "routing_issue", length = 40)
     private RoutingIssue routingIssue;

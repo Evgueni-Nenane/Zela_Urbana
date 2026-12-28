@@ -19,8 +19,6 @@ public record UserResponse(
         String responsibleName,
         Long derivationId,
         String derivationName,
-        Long teamId,
-        String teamName,
         boolean active,
         List<String> permissions) {
 
@@ -45,8 +43,6 @@ public record UserResponse(
                 responsible != null ? responsible.getName() : null,
                 user.getDerivation() != null ? user.getDerivation().getDerivationId() : null,
                 user.getDerivation() != null ? user.getDerivation().getName() : null,
-                user.getTeam() != null ? user.getTeam().getTeamId() : null,
-                user.getTeam() != null ? user.getTeam().getName() : null,
                 user.isActive(),
                 permissions);
     }

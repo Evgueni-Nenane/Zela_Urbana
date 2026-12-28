@@ -56,10 +56,6 @@ public class User implements Serializable {
     @JoinColumn(name = "derivation_id")
     private Derivation derivation;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "team_id")
-    private OperationalTeam team;
-
     @OneToMany(mappedBy = "user")
     private List<Session> sessions = new ArrayList<>();
 

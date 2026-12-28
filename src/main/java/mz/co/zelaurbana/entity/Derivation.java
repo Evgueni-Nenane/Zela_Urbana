@@ -6,9 +6,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.util.ArrayList;
-import java.util.List;
-
 @Entity
 @NoArgsConstructor
 @AllArgsConstructor
@@ -34,6 +31,9 @@ public class Derivation {
     @Column(length = 255)
     private String description;
 
-    @OneToMany(mappedBy = "derivation")
-    private List<OperationalTeam> teams = new ArrayList<>();
+    @Column(length = 255)
+    private String contact;
+
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active = true;
 }

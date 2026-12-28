@@ -1,7 +1,9 @@
 package mz.co.zelaurbana.service;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -42,14 +44,19 @@ public class SeedService {
     @Transactional
     public void seed() {
         HashSet<Permission> allPermissions = new HashSet<>();
+        Map<String, Permission> permissionsByName = new HashMap<>();
         for (Permissions.Definition definition : Permissions.ALL) {
             Permission permission = permissionRepository.findByName(definition.name())
                     .orElseGet(() -> new Permission(null, definition.name(), definition.description(),
                             definition.entityAssignable()));
             permission.setDescription(definition.description());
             permission.setEntityAssignable(definition.entityAssignable());
-            allPermissions.add(permissionRepository.save(permission));
+            permission = permissionRepository.save(permission);
+            allPermissions.add(permission);
+            permissionsByName.put(permission.getName(), permission);
         }
+
+        migrateOperationalPermissions(permissionsByName);
 
         Role adminRole = roleRepository.findByNameIgnoreCaseAndResponsibleEntityIsNull("ADMIN")
                 .orElseGet(Role::new);
@@ -81,6 +88,25 @@ public class SeedService {
             admin.setRole(adminRole);
             admin.setResponsibleEntity(null);
             userRepository.save(admin);
+        }
+    }
+
+    private void migrateOperationalPermissions(Map<String, Permission> permissionsByName) {
+        Permission forward = permissionsByName.get(Permissions.FORWARD_OCCURRENCE);
+        for (Role role : roleRepository.findAll()) {
+            boolean hadTriage = role.getPermissions().removeIf(permission ->
+                    "TRIAGE_OCCURRENCE".equals(permission.getName()));
+            if (hadTriage && forward != null) {
+                role.getPermissions().add(forward);
+            }
+            boolean removedView = role.getPermissions().removeIf(permission ->
+                    "VIEW_TEAM_OCCURRENCES".equals(permission.getName()));
+            if (hadTriage || removedView) {
+                roleRepository.save(role);
+            }
+        }
+        for (String obsolete : Permissions.OBSOLETE) {
+            permissionRepository.findByName(obsolete).ifPresent(permissionRepository::delete);
         }
     }
 }

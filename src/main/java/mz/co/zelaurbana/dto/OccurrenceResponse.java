@@ -32,8 +32,8 @@ public record OccurrenceResponse(
         String responsibleEntityName,
         Long derivationId,
         String derivationName,
-        Long teamId,
-        String teamName,
+        String derivationContact,
+        Boolean derivationActive,
         String routingIssue
 ){
 
@@ -67,8 +67,8 @@ public record OccurrenceResponse(
                 occurrence.getResponsibleEntity() == null ? null : occurrence.getResponsibleEntity().getName(),
                 occurrence.getDerivation() == null ? null : occurrence.getDerivation().getDerivationId(),
                 occurrence.getDerivation() == null ? null : occurrence.getDerivation().getName(),
-                occurrence.getTeam() == null ? null : occurrence.getTeam().getTeamId(),
-                occurrence.getTeam() == null ? null : occurrence.getTeam().getName(),
+                occurrence.getDerivation() == null ? null : occurrence.getDerivation().getContact(),
+                occurrence.getDerivation() == null ? null : occurrence.getDerivation().isActive(),
                 occurrence.getRoutingIssue() == null ? null : occurrence.getRoutingIssue().name()
         );
     }

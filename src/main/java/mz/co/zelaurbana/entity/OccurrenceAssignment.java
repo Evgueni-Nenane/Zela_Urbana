@@ -28,6 +28,10 @@ public class OccurrenceAssignment {
     private ResponsibleEntity responsibleEntity;
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requested_derivation_id")
+    private Derivation requestedDerivation;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_by")
     private User assignedBy;
 

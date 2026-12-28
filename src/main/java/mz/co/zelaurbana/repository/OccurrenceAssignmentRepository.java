@@ -28,6 +28,8 @@ public interface OccurrenceAssignmentRepository extends JpaRepository<Occurrence
 
     boolean existsByRespondedBy_UserId(Long userId);
 
+    boolean existsByRequestedDerivation_DerivationId(Long derivationId);
+
     @Modifying
     @Query("delete from OccurrenceAssignment a where a.occurrence.occurrenceId = :occurrenceId")
     void deleteByOccurrence_OccurrenceId(@Param("occurrenceId") String occurrenceId);

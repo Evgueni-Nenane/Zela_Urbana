@@ -9,6 +9,5 @@ public record CreateUserRequest(
         Long roleId,
         Long responsibleId,
         Long derivationId,
-        Long teamId,
         Boolean active) {
 }

@@ -12,6 +12,8 @@ public record DerivationResponse(
         String parentDerivationName,
         String name,
         String description,
+        String contact,
+        boolean active,
         List<ScopeResponse> scopes) {
 
     public static DerivationResponse from(Derivation derivation, List<ScopeResponse> scopes) {
@@ -23,6 +25,8 @@ public record DerivationResponse(
                 derivation.getParentDerivation() == null ? null : derivation.getParentDerivation().getName(),
                 derivation.getName(),
                 derivation.getDescription(),
+                derivation.getContact(),
+                derivation.isActive(),
                 scopes);
     }
 }
