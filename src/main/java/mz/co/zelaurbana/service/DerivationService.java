@@ -22,8 +22,9 @@ import mz.co.zelaurbana.exception.ResourceNotFoundException;
 import mz.co.zelaurbana.repository.DerivationRepository;
 import mz.co.zelaurbana.repository.DerivationScopeRepository;
 import mz.co.zelaurbana.repository.EntityScopeRepository;
+import mz.co.zelaurbana.repository.OccurrenceAssignmentRepository;
 import mz.co.zelaurbana.repository.OccurrenceRepository;
-import mz.co.zelaurbana.repository.OperationalTeamRepository;
+import mz.co.zelaurbana.repository.OccurrenceReferralRepository;
 import mz.co.zelaurbana.repository.ResponsibleEntityRepository;
 import mz.co.zelaurbana.repository.UserRepository;
 
@@ -34,7 +35,8 @@ public class DerivationService {
     private final DerivationScopeRepository derivationScopeRepository;
     private final EntityScopeRepository entityScopeRepository;
     private final ResponsibleEntityRepository responsibleEntityRepository;
-    private final OperationalTeamRepository operationalTeamRepository;
+    private final OccurrenceReferralRepository occurrenceReferralRepository;
+    private final OccurrenceAssignmentRepository occurrenceAssignmentRepository;
     private final UserRepository userRepository;
     private final OccurrenceRepository occurrenceRepository;
     private final TerritoryService territoryService;
@@ -44,7 +46,8 @@ public class DerivationService {
             DerivationScopeRepository derivationScopeRepository,
             EntityScopeRepository entityScopeRepository,
             ResponsibleEntityRepository responsibleEntityRepository,
-            OperationalTeamRepository operationalTeamRepository,
+            OccurrenceReferralRepository occurrenceReferralRepository,
+            OccurrenceAssignmentRepository occurrenceAssignmentRepository,
             UserRepository userRepository,
             OccurrenceRepository occurrenceRepository,
             TerritoryService territoryService,
@@ -53,7 +56,8 @@ public class DerivationService {
         this.derivationScopeRepository = derivationScopeRepository;
         this.entityScopeRepository = entityScopeRepository;
         this.responsibleEntityRepository = responsibleEntityRepository;
-        this.operationalTeamRepository = operationalTeamRepository;
+        this.occurrenceReferralRepository = occurrenceReferralRepository;
+        this.occurrenceAssignmentRepository = occurrenceAssignmentRepository;
         this.userRepository = userRepository;
         this.occurrenceRepository = occurrenceRepository;
         this.territoryService = territoryService;
@@ -89,6 +93,8 @@ public class DerivationService {
         derivation.setResponsibleEntity(entity);
         derivation.setName(requiredText(request.name(), "name", 150));
         derivation.setDescription(optionalText(request.description(), 255));
+        derivation.setContact(optionalText(request.contact(), 255));
+        derivation.setActive(request.active() == null || request.active());
         if (request.parentDerivationId() != null) {
             Derivation parent = findDerivation(request.parentDerivationId());
             if (!parent.getResponsibleEntity().getResponsibleId().equals(entityId)) {
@@ -113,6 +119,12 @@ public class DerivationService {
         if (request.description() != null) {
             derivation.setDescription(optionalText(request.description(), 255));
         }
+        if (request.contact() != null) {
+            derivation.setContact(optionalText(request.contact(), 255));
+        }
+        if (request.active() != null) {
+            derivation.setActive(request.active());
+        }
         if (request.parentDerivationId() != null) {
             Derivation parent = findDerivation(request.parentDerivationId());
             if (!parent.getResponsibleEntity().getResponsibleId()
@@ -133,8 +145,10 @@ public class DerivationService {
         if (derivationRepository.existsByParentDerivation_DerivationId(derivationId)) {
             throw new ConflictException("A derivação possui sub-derivações");
         }
-        if (!operationalTeamRepository.findByDerivation_DerivationId(derivationId).isEmpty()) {
-            throw new ConflictException("A derivação possui equipas");
+        if (occurrenceReferralRepository.existsByFromDerivation_DerivationId(derivationId)
+                || occurrenceReferralRepository.existsByToDerivation_DerivationId(derivationId)
+                || occurrenceAssignmentRepository.existsByRequestedDerivation_DerivationId(derivationId)) {
+            throw new ConflictException("A derivação possui histórico de reencaminhamentos");
         }
         if (userRepository.existsByDerivation_DerivationId(derivationId)) {
             throw new ConflictException("A derivação possui utilizadores associados");

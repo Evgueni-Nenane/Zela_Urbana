@@ -9,66 +9,68 @@ import org.springframework.transaction.annotation.Transactional;
 
 import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.EligibleEntityResponse;
+import mz.co.zelaurbana.dto.ForwardOccurrenceRequest;
 import mz.co.zelaurbana.dto.OccurrenceAssignmentResponse;
+import mz.co.zelaurbana.dto.OccurrenceReferralResponse;
 import mz.co.zelaurbana.dto.RespondAssignmentRequest;
 import mz.co.zelaurbana.dto.SelectEntityRequest;
-import mz.co.zelaurbana.dto.SelectTeamRequest;
 import mz.co.zelaurbana.dto.StatusHistoryResponse;
-import mz.co.zelaurbana.dto.TeamAssignmentResponse;
 import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
 import mz.co.zelaurbana.entity.AssignmentStatus;
+import mz.co.zelaurbana.entity.Derivation;
 import mz.co.zelaurbana.entity.Occurrence;
 import mz.co.zelaurbana.entity.OccurrenceAssignment;
+import mz.co.zelaurbana.entity.OccurrenceReferral;
 import mz.co.zelaurbana.entity.OccurrenceStatus;
-import mz.co.zelaurbana.entity.OperationalTeam;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
 import mz.co.zelaurbana.entity.StatusHistory;
-import mz.co.zelaurbana.entity.TeamAssignment;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.exception.BadRequestException;
 import mz.co.zelaurbana.exception.ConflictException;
 import mz.co.zelaurbana.exception.ForbiddenException;
 import mz.co.zelaurbana.exception.ResourceNotFoundException;
+import mz.co.zelaurbana.repository.DerivationRepository;
 import mz.co.zelaurbana.repository.OccurrenceAssignmentRepository;
+import mz.co.zelaurbana.repository.OccurrenceReferralRepository;
 import mz.co.zelaurbana.repository.OccurrenceRepository;
-import mz.co.zelaurbana.repository.OperationalTeamRepository;
 import mz.co.zelaurbana.repository.ResponsibleEntityRepository;
 import mz.co.zelaurbana.repository.StatusHistoryRepository;
-import mz.co.zelaurbana.repository.TeamAssignmentRepository;
 
 /**
- * Distribuição institucional, resposta das entidades, encaminhamento para
- * derivações, triagem de equipas e histórico de estados.
+ * Distribuição institucional, resposta das entidades, reencaminhamento
+ * entre derivações/entidades e histórico de estados.
  */
 @Service
 public class OccurrenceAssignmentService {
 
     private static final int REFUSAL_DETAILS_MAX_LENGTH = 1000;
     private static final int STATUS_REASON_MAX_LENGTH = 255;
+    private static final int REFERRAL_REASON_MAX_LENGTH = 255;
+    private static final int REFERRAL_DESCRIPTION_MAX_LENGTH = 1000;
     private static final String DEFAULT_STATUS_REASON = "Actualização de estado";
 
     private final OccurrenceRepository occurrenceRepository;
     private final OccurrenceAssignmentRepository assignmentRepository;
-    private final TeamAssignmentRepository teamAssignmentRepository;
+    private final OccurrenceReferralRepository referralRepository;
     private final StatusHistoryRepository statusHistoryRepository;
-    private final OperationalTeamRepository teamRepository;
+    private final DerivationRepository derivationRepository;
     private final ResponsibleEntityRepository responsibleEntityRepository;
     private final OccurrenceEligibilityService eligibilityService;
     private final AccessService accessService;
 
     public OccurrenceAssignmentService(OccurrenceRepository occurrenceRepository,
             OccurrenceAssignmentRepository assignmentRepository,
-            TeamAssignmentRepository teamAssignmentRepository,
+            OccurrenceReferralRepository referralRepository,
             StatusHistoryRepository statusHistoryRepository,
-            OperationalTeamRepository teamRepository,
+            DerivationRepository derivationRepository,
             ResponsibleEntityRepository responsibleEntityRepository,
             OccurrenceEligibilityService eligibilityService,
             AccessService accessService) {
         this.occurrenceRepository = occurrenceRepository;
         this.assignmentRepository = assignmentRepository;
-        this.teamAssignmentRepository = teamAssignmentRepository;
+        this.referralRepository = referralRepository;
         this.statusHistoryRepository = statusHistoryRepository;
-        this.teamRepository = teamRepository;
+        this.derivationRepository = derivationRepository;
         this.responsibleEntityRepository = responsibleEntityRepository;
         this.eligibilityService = eligibilityService;
         this.accessService = accessService;
@@ -84,8 +86,10 @@ public class OccurrenceAssignmentService {
 
     @Transactional
     public boolean hasAcceptedAssignment(String occurrenceId) {
-        return assignmentRepository.existsByOccurrence_OccurrenceIdAndStatus(
-                occurrenceId, AssignmentStatus.ACCEPTED);
+        return assignmentRepository
+                .findFirstByOccurrence_OccurrenceIdOrderByAssignmentIdDesc(occurrenceId)
+                .map(assignment -> assignment.getStatus() == AssignmentStatus.ACCEPTED)
+                .orElse(false);
     }
 
     @Transactional
@@ -154,7 +158,7 @@ public class OccurrenceAssignmentService {
             assignment.setRefusalDetails(null);
             assignmentRepository.save(assignment);
 
-            routeDerivation(occurrence);
+            routeDerivation(occurrence, assignment.getRequestedDerivation());
             occurrence.setLastUpdateDate(now);
             occurrenceRepository.save(occurrence);
             return occurrence;
@@ -162,6 +166,9 @@ public class OccurrenceAssignmentService {
 
         if (request.reason() == null) {
             throw new BadRequestException("O motivo da recusa é obrigatório");
+        }
+        if (request.reason().isLegacy()) {
+            throw new BadRequestException("O motivo de recusa indicado não é válido");
         }
         String details = requiredText(request.details(), "details", REFUSAL_DETAILS_MAX_LENGTH);
         assignment.setStatus(AssignmentStatus.REFUSED);
@@ -171,7 +178,6 @@ public class OccurrenceAssignmentService {
 
         occurrence.setResponsibleEntity(null);
         occurrence.setDerivation(null);
-        occurrence.setTeam(null);
         occurrence.setRoutingIssue(null);
         occurrence.setLastUpdateDate(now);
         autoDistribute(occurrence);
@@ -180,44 +186,116 @@ public class OccurrenceAssignmentService {
     }
 
     @Transactional
-    public Occurrence selectTeam(Long actorId, String occurrenceId, SelectTeamRequest request) {
-        User actor = accessService.requirePermission(actorId, Permissions.TRIAGE_OCCURRENCE);
+    public Occurrence forward(Long actorId, String occurrenceId, ForwardOccurrenceRequest request) {
+        User actor = accessService.findActor(actorId);
         Occurrence occurrence = findOccurrence(occurrenceId);
-        if (actor.getDerivation() == null) {
-            throw new ForbiddenException("O utilizador não pertence a nenhuma derivação");
+        boolean globalManager = accessService.hasPermission(actor, Permissions.MANAGE_OCCURRENCES);
+        if (!globalManager) {
+            if (!accessService.hasPermission(actor, Permissions.FORWARD_OCCURRENCE)) {
+                throw new ForbiddenException("Permissão insuficiente: " + Permissions.FORWARD_OCCURRENCE);
+            }
+            if (actor.getDerivation() == null || occurrence.getDerivation() == null
+                    || !actor.getDerivation().getDerivationId()
+                            .equals(occurrence.getDerivation().getDerivationId())) {
+                throw new ForbiddenException(
+                        "Apenas a derivação responsável pode reencaminhar esta ocorrência");
+            }
         }
-        if (occurrence.getDerivation() == null) {
-            throw new BadRequestException("A ocorrência não tem derivação atribuída para triagem");
+        if (request == null) {
+            throw new BadRequestException("Dados do reencaminhamento são obrigatórios");
         }
-        if (!occurrence.getDerivation().getDerivationId()
-                .equals(actor.getDerivation().getDerivationId())) {
-            throw new ForbiddenException("Apenas o gestor da derivação responsável pode fazer a triagem");
+        ResponsibleEntity fromEntity = occurrence.getResponsibleEntity();
+        if (fromEntity == null) {
+            throw new BadRequestException("A ocorrência não tem entidade responsável");
         }
-        if (request == null || request.teamId() == null) {
-            throw new BadRequestException("O campo 'teamId' é obrigatório");
+        if (!hasAcceptedAssignment(occurrenceId)) {
+            throw new ConflictException("A ocorrência ainda não foi aceite pela entidade responsável");
         }
-        OperationalTeam team = teamRepository.findById(request.teamId())
-                .orElseThrow(() -> new ResourceNotFoundException("Equipa não encontrada: " + request.teamId()));
-        if (!team.getDerivation().getDerivationId()
-                .equals(occurrence.getDerivation().getDerivationId())) {
-            throw new BadRequestException("A equipa seleccionada não pertence à derivação responsável");
+
+        String reason = requiredText(request.reason(), "reason", REFERRAL_REASON_MAX_LENGTH);
+        String description = optionalText(request.description(), "description",
+                REFERRAL_DESCRIPTION_MAX_LENGTH);
+        Long destinationDerivationId = request.destinationDerivationId();
+        Long destinationEntityId = request.destinationEntityId();
+        if (destinationDerivationId == null && destinationEntityId == null) {
+            throw new BadRequestException("Indique a derivação ou a entidade de destino");
         }
-        if (occurrence.getTeam() != null
-                && occurrence.getTeam().getTeamId().equals(team.getTeamId())) {
-            throw new ConflictException("A ocorrência já está atribuída a esta equipa");
+
+        if (destinationEntityId != null
+                && !destinationEntityId.equals(fromEntity.getResponsibleId())) {
+            return forwardToEntity(actor, occurrence, fromEntity, destinationEntityId,
+                    destinationDerivationId, reason, description);
+        }
+
+        if (destinationDerivationId == null) {
+            throw new BadRequestException("Indique a derivação de destino");
+        }
+        Derivation destination = findDerivation(destinationDerivationId);
+        if (!destination.getResponsibleEntity().getResponsibleId()
+                .equals(fromEntity.getResponsibleId())) {
+            throw new BadRequestException("A derivação de destino pertence a outra entidade");
+        }
+        if (!destination.isActive()) {
+            throw new BadRequestException("A derivação de destino está inactiva");
+        }
+        if (occurrence.getDerivation() != null && occurrence.getDerivation().getDerivationId()
+                .equals(destination.getDerivationId())) {
+            throw new BadRequestException("A ocorrência já está atribuída a esta derivação");
         }
 
         LocalDateTime now = LocalDateTime.now();
-        occurrence.setTeam(team);
+        saveReferral(occurrence, fromEntity, occurrence.getDerivation(),
+                fromEntity, destination, reason, description, actor, now);
+        occurrence.setDerivation(destination);
+        occurrence.setRoutingIssue(null);
+        occurrence.setLastUpdateDate(now);
+        return occurrenceRepository.save(occurrence);
+    }
+
+    private Occurrence forwardToEntity(User actor, Occurrence occurrence, ResponsibleEntity fromEntity,
+            Long destinationEntityId, Long destinationDerivationId,
+            String reason, String description) {
+        ResponsibleEntity destinationEntity = responsibleEntityRepository
+                .findById(destinationEntityId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Entidade responsável não encontrada: " + destinationEntityId));
+        if (!eligibilityService.isEligible(destinationEntity, occurrence)) {
+            throw new BadRequestException("A entidade de destino não é elegível para esta ocorrência");
+        }
+        if (eligibilityService.refusedEntityIds(occurrence)
+                .contains(destinationEntity.getResponsibleId())) {
+            throw new BadRequestException("A entidade de destino já recusou esta ocorrência");
+        }
+        Derivation requestedDerivation = null;
+        if (destinationDerivationId != null) {
+            requestedDerivation = findDerivation(destinationDerivationId);
+            if (!requestedDerivation.getResponsibleEntity().getResponsibleId()
+                    .equals(destinationEntity.getResponsibleId())) {
+                throw new BadRequestException("A derivação de destino não pertence à entidade indicada");
+            }
+            if (!requestedDerivation.isActive()) {
+                throw new BadRequestException("A derivação de destino está inactiva");
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        saveReferral(occurrence, fromEntity, occurrence.getDerivation(),
+                destinationEntity, requestedDerivation, reason, description, actor, now);
+
+        occurrence.setResponsibleEntity(destinationEntity);
+        occurrence.setDerivation(null);
+        occurrence.setRoutingIssue(null);
         occurrence.setLastUpdateDate(now);
         occurrenceRepository.save(occurrence);
 
-        TeamAssignment assignment = new TeamAssignment();
+        OccurrenceAssignment assignment = new OccurrenceAssignment();
         assignment.setOccurrence(occurrence);
-        assignment.setTeam(team);
+        assignment.setResponsibleEntity(destinationEntity);
+        assignment.setRequestedDerivation(requestedDerivation);
         assignment.setAssignedBy(actor);
         assignment.setAssignedAt(now);
-        teamAssignmentRepository.save(assignment);
+        assignment.setStatus(AssignmentStatus.PENDING);
+        assignmentRepository.save(assignment);
         return occurrence;
     }
 
@@ -237,11 +315,12 @@ public class OccurrenceAssignmentService {
             throw new BadRequestException("O campo 'status' é obrigatório");
         }
         boolean globalManager = accessService.hasPermission(actor, Permissions.MANAGE_OCCURRENCES);
-        boolean teamLeader = accessService.hasPermission(actor, Permissions.UPDATE_OCCURRENCE_STATUS)
-                && actor.getTeam() != null
-                && occurrence.getTeam() != null
-                && actor.getTeam().getTeamId().equals(occurrence.getTeam().getTeamId());
-        if (!globalManager && !teamLeader) {
+        boolean derivationManager = accessService.hasPermission(actor, Permissions.UPDATE_OCCURRENCE_STATUS)
+                && actor.getDerivation() != null
+                && occurrence.getDerivation() != null
+                && actor.getDerivation().getDerivationId()
+                        .equals(occurrence.getDerivation().getDerivationId());
+        if (!globalManager && !derivationManager) {
             throw new ForbiddenException("Sem permissão para actualizar o estado desta ocorrência");
         }
         if (occurrence.getStatus() == status) {
@@ -279,7 +358,6 @@ public class OccurrenceAssignmentService {
                 });
         occurrence.setResponsibleEntity(null);
         occurrence.setDerivation(null);
-        occurrence.setTeam(null);
         occurrence.setRoutingIssue(null);
         occurrenceRepository.save(occurrence);
         autoDistribute(occurrence);
@@ -293,7 +371,6 @@ public class OccurrenceAssignmentService {
                 cancelAcceptedAssignment(occurrence);
                 occurrence.setResponsibleEntity(null);
                 occurrence.setDerivation(null);
-                occurrence.setTeam(null);
                 occurrence.setRoutingIssue(null);
                 occurrence.setLastUpdateDate(LocalDateTime.now());
                 occurrenceRepository.save(occurrence);
@@ -314,9 +391,8 @@ public class OccurrenceAssignmentService {
             return;
         }
         occurrence.setDerivation(null);
-        occurrence.setTeam(null);
         occurrence.setRoutingIssue(null);
-        routeDerivation(occurrence);
+        routeDerivation(occurrence, null);
         occurrenceRepository.save(occurrence);
     }
 
@@ -332,13 +408,13 @@ public class OccurrenceAssignmentService {
     }
 
     @Transactional(readOnly = true)
-    public List<TeamAssignmentResponse> teamAssignmentHistory(Long actorId, String occurrenceId) {
+    public List<OccurrenceReferralResponse> referralHistory(Long actorId, String occurrenceId) {
         User actor = accessService.findActor(actorId);
         Occurrence occurrence = findOccurrence(occurrenceId);
         accessService.requireCanViewOccurrence(actor, occurrence);
-        return teamAssignmentRepository.findByOccurrence_OccurrenceIdOrderByTeamAssignmentIdAsc(occurrenceId)
+        return referralRepository.findByOccurrence_OccurrenceIdOrderByReferralIdAsc(occurrenceId)
                 .stream()
-                .map(TeamAssignmentResponse::from)
+                .map(OccurrenceReferralResponse::from)
                 .toList();
     }
 
@@ -355,14 +431,13 @@ public class OccurrenceAssignmentService {
 
     @Transactional
     public void deleteHistory(String occurrenceId) {
-        teamAssignmentRepository.deleteByOccurrence_OccurrenceId(occurrenceId);
+        referralRepository.deleteByOccurrence_OccurrenceId(occurrenceId);
         assignmentRepository.deleteByOccurrence_OccurrenceId(occurrenceId);
         statusHistoryRepository.deleteByOccurrence_OccurrenceId(occurrenceId);
     }
 
     private void ensureAwaitingDistribution(Occurrence occurrence) {
-        if (assignmentRepository.existsByOccurrence_OccurrenceIdAndStatus(
-                occurrence.getOccurrenceId(), AssignmentStatus.ACCEPTED)) {
+        if (occurrence.getResponsibleEntity() != null) {
             throw new ConflictException("A ocorrência já tem entidade responsável");
         }
         if (assignmentRepository.findFirstByOccurrence_OccurrenceIdAndStatusOrderByAssignmentIdDesc(
@@ -375,7 +450,6 @@ public class OccurrenceAssignmentService {
         LocalDateTime now = LocalDateTime.now();
         occurrence.setResponsibleEntity(entity);
         occurrence.setDerivation(null);
-        occurrence.setTeam(null);
         occurrence.setRoutingIssue(null);
         occurrence.setLastUpdateDate(now);
         occurrenceRepository.save(occurrence);
@@ -399,12 +473,42 @@ public class OccurrenceAssignmentService {
                 });
     }
 
-    private void routeDerivation(Occurrence occurrence) {
+    private void routeDerivation(Occurrence occurrence, Derivation requestedDerivation) {
+        ResponsibleEntity entity = occurrence.getResponsibleEntity();
+        if (requestedDerivation != null && requestedDerivation.isActive()
+                && requestedDerivation.getResponsibleEntity().getResponsibleId()
+                        .equals(entity.getResponsibleId())) {
+            occurrence.setDerivation(requestedDerivation);
+            occurrence.setRoutingIssue(null);
+            return;
+        }
         OccurrenceEligibilityService.DerivationRoute route = eligibilityService
-                .chooseDerivation(occurrence.getResponsibleEntity(), occurrence);
+                .chooseDerivation(entity, occurrence);
         occurrence.setDerivation(route.derivation());
-        occurrence.setTeam(null);
         occurrence.setRoutingIssue(route.issue());
+    }
+
+    private void saveReferral(Occurrence occurrence,
+            ResponsibleEntity fromEntity, Derivation fromDerivation,
+            ResponsibleEntity toEntity, Derivation toDerivation,
+            String reason, String description, User actor, LocalDateTime now) {
+        OccurrenceReferral referral = new OccurrenceReferral();
+        referral.setOccurrence(occurrence);
+        referral.setFromEntity(fromEntity);
+        referral.setFromDerivation(fromDerivation);
+        referral.setToEntity(toEntity);
+        referral.setToDerivation(toDerivation);
+        referral.setReason(reason);
+        referral.setDescription(description);
+        referral.setReferredBy(actor);
+        referral.setReferredAt(now);
+        referralRepository.save(referral);
+    }
+
+    private Derivation findDerivation(Long derivationId) {
+        return derivationRepository.findById(derivationId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Derivação não encontrada: " + derivationId));
     }
 
     private Occurrence findOccurrence(String occurrenceId) {
@@ -415,6 +519,18 @@ public class OccurrenceAssignmentService {
     private static String requiredText(String value, String field, int maxLength) {
         if (value == null || value.isBlank()) {
             throw new BadRequestException("O campo '" + field + "' é obrigatório");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw new BadRequestException(
+                    "O campo '" + field + "' deve ter no máximo " + maxLength + " caracteres");
+        }
+        return trimmed;
+    }
+
+    private static String optionalText(String value, String field, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
         }
         String trimmed = value.trim();
         if (trimmed.length() > maxLength) {

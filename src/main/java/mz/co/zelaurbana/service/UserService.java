@@ -16,7 +16,6 @@ import mz.co.zelaurbana.dto.RegisterRequest;
 import mz.co.zelaurbana.dto.UpdateUserRequest;
 import mz.co.zelaurbana.dto.UserOrganizationRequest;
 import mz.co.zelaurbana.entity.Derivation;
-import mz.co.zelaurbana.entity.OperationalTeam;
 import mz.co.zelaurbana.entity.Permission;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
 import mz.co.zelaurbana.entity.Role;
@@ -27,12 +26,11 @@ import mz.co.zelaurbana.exception.ForbiddenException;
 import mz.co.zelaurbana.exception.ResourceNotFoundException;
 import mz.co.zelaurbana.repository.DerivationRepository;
 import mz.co.zelaurbana.repository.OccurrenceAssignmentRepository;
-import mz.co.zelaurbana.repository.OperationalTeamRepository;
+import mz.co.zelaurbana.repository.OccurrenceReferralRepository;
 import mz.co.zelaurbana.repository.ResponsibleEntityRepository;
 import mz.co.zelaurbana.repository.RoleRepository;
 import mz.co.zelaurbana.repository.SessionRepository;
 import mz.co.zelaurbana.repository.StatusHistoryRepository;
-import mz.co.zelaurbana.repository.TeamAssignmentRepository;
 import mz.co.zelaurbana.repository.UserRepository;
 
 @Service
@@ -47,9 +45,8 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final ResponsibleEntityRepository responsibleEntityRepository;
     private final DerivationRepository derivationRepository;
-    private final OperationalTeamRepository teamRepository;
     private final OccurrenceAssignmentRepository assignmentRepository;
-    private final TeamAssignmentRepository teamAssignmentRepository;
+    private final OccurrenceReferralRepository referralRepository;
     private final StatusHistoryRepository statusHistoryRepository;
     private final SessionRepository sessionRepository;
     private final PasswordEncoder passwordEncoder;
@@ -59,9 +56,8 @@ public class UserService {
             RoleRepository roleRepository,
             ResponsibleEntityRepository responsibleEntityRepository,
             DerivationRepository derivationRepository,
-            OperationalTeamRepository teamRepository,
             OccurrenceAssignmentRepository assignmentRepository,
-            TeamAssignmentRepository teamAssignmentRepository,
+            OccurrenceReferralRepository referralRepository,
             StatusHistoryRepository statusHistoryRepository,
             SessionRepository sessionRepository,
             PasswordEncoder passwordEncoder,
@@ -70,9 +66,8 @@ public class UserService {
         this.roleRepository = roleRepository;
         this.responsibleEntityRepository = responsibleEntityRepository;
         this.derivationRepository = derivationRepository;
-        this.teamRepository = teamRepository;
         this.assignmentRepository = assignmentRepository;
-        this.teamAssignmentRepository = teamAssignmentRepository;
+        this.referralRepository = referralRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.sessionRepository = sessionRepository;
         this.passwordEncoder = passwordEncoder;
@@ -132,8 +127,7 @@ public class UserService {
         ResponsibleEntity responsible = resolveResponsibleForActor(actor, globalManager, request.responsibleId());
         validateRoleAssignment(role, responsible, globalManager);
 
-        OrganizationalPlacement placement = resolvePlacement(
-                responsible, request.derivationId(), request.teamId());
+        Derivation derivation = resolvePlacement(responsible, request.derivationId());
 
         User user = new User();
         user.setName(name);
@@ -145,8 +139,7 @@ public class UserService {
         user.setRegistrationDate(LocalDateTime.now());
         user.setRole(role);
         user.setResponsibleEntity(responsible);
-        user.setDerivation(placement.derivation());
-        user.setTeam(placement.team());
+        user.setDerivation(derivation);
         return userRepository.save(user);
     }
 
@@ -177,7 +170,6 @@ public class UserService {
         user.setRole(citizenRole);
         user.setResponsibleEntity(null);
         user.setDerivation(null);
-        user.setTeam(null);
         return userRepository.save(user);
     }
 
@@ -233,16 +225,8 @@ public class UserService {
                     && oldEntity.getHeadUser().getUserId().equals(user.getUserId())) {
                 throw new ConflictException("O chefe da entidade não pode ser transferido para outra entidade");
             }
-            if (user.getTeam() != null) {
-                User leader = user.getTeam().getLeader();
-                if (leader != null && leader.getUserId().equals(user.getUserId())) {
-                    user.getTeam().setLeader(null);
-                    teamRepository.save(user.getTeam());
-                }
-            }
             user.setResponsibleEntity(responsible);
             user.setDerivation(null);
-            user.setTeam(null);
         }
 
         if (request.active() != null) {
@@ -261,20 +245,8 @@ public class UserService {
             throw new BadRequestException("Dados de colocação organizacional são obrigatórios");
         }
 
-        OrganizationalPlacement placement = resolvePlacement(
-                user.getResponsibleEntity(), request.derivationId(), request.teamId());
-
-        if (user.getTeam() != null && (placement.team() == null
-                || !user.getTeam().getTeamId().equals(placement.team().getTeamId()))) {
-            User leader = user.getTeam().getLeader();
-            if (leader != null && leader.getUserId().equals(user.getUserId())) {
-                user.getTeam().setLeader(null);
-                teamRepository.save(user.getTeam());
-            }
-        }
-
-        user.setDerivation(placement.derivation());
-        user.setTeam(placement.team());
+        Derivation derivation = resolvePlacement(user.getResponsibleEntity(), request.derivationId());
+        user.setDerivation(derivation);
         return userRepository.save(user);
     }
 
@@ -315,14 +287,10 @@ public class UserService {
         }
         if (assignmentRepository.existsByAssignedBy_UserId(id)
                 || assignmentRepository.existsByRespondedBy_UserId(id)
-                || teamAssignmentRepository.existsByAssignedBy_UserId(id)
+                || referralRepository.existsByReferredBy_UserId(id)
                 || statusHistoryRepository.existsByChangedBy_UserId(id)) {
             throw new ConflictException("O utilizador possui histórico institucional e não pode ser removido");
         }
-        teamRepository.findByLeader_UserId(id).ifPresent(team -> {
-            team.setLeader(null);
-            teamRepository.save(team);
-        });
         sessionRepository.deleteByUser(user);
         userRepository.delete(user);
     }
@@ -386,38 +354,20 @@ public class UserService {
         }
     }
 
-    private OrganizationalPlacement resolvePlacement(ResponsibleEntity responsible,
-            Long derivationId, Long teamId) {
-        OperationalTeam team = teamId == null ? null : teamRepository.findById(teamId)
-                .orElseThrow(() -> new BadRequestException("Equipa não encontrada: " + teamId));
-        Derivation derivation = derivationId == null ? null : derivationRepository.findById(derivationId)
+    private Derivation resolvePlacement(ResponsibleEntity responsible, Long derivationId) {
+        if (derivationId == null) {
+            return null;
+        }
+        Derivation derivation = derivationRepository.findById(derivationId)
                 .orElseThrow(() -> new BadRequestException("Derivação não encontrada: " + derivationId));
-
-        if (team != null) {
-            if (responsible == null) {
-                throw new BadRequestException("Uma equipa exige que o utilizador pertença a uma entidade");
-            }
-            if (!team.getDerivation().getResponsibleEntity().getResponsibleId()
-                    .equals(responsible.getResponsibleId())) {
-                throw new BadRequestException("A equipa não pertence à entidade do utilizador");
-            }
-            if (derivation != null && !derivation.getDerivationId()
-                    .equals(team.getDerivation().getDerivationId())) {
-                throw new BadRequestException("A equipa não pertence à derivação indicada");
-            }
-            derivation = team.getDerivation();
+        if (responsible == null) {
+            throw new BadRequestException("Uma derivação exige que o utilizador pertença a uma entidade");
         }
-
-        if (derivation != null) {
-            if (responsible == null) {
-                throw new BadRequestException("Uma derivação exige que o utilizador pertença a uma entidade");
-            }
-            if (!derivation.getResponsibleEntity().getResponsibleId()
-                    .equals(responsible.getResponsibleId())) {
-                throw new BadRequestException("A derivação não pertence à entidade do utilizador");
-            }
+        if (!derivation.getResponsibleEntity().getResponsibleId()
+                .equals(responsible.getResponsibleId())) {
+            throw new BadRequestException("A derivação não pertence à entidade do utilizador");
         }
-        return new OrganizationalPlacement(derivation, team);
+        return derivation;
     }
 
     private User findUser(Long id) {
@@ -474,6 +424,4 @@ public class UserService {
         return trimmed;
     }
 
-    private record OrganizationalPlacement(Derivation derivation, OperationalTeam team) {
-    }
 }

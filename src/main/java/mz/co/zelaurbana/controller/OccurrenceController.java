@@ -20,14 +20,14 @@ import org.springframework.web.multipart.MultipartFile;
 
 import mz.co.zelaurbana.dto.CreateOccurrenceRequest;
 import mz.co.zelaurbana.dto.EligibleEntityResponse;
+import mz.co.zelaurbana.dto.ForwardOccurrenceRequest;
 import mz.co.zelaurbana.dto.OccurrenceAssignmentResponse;
+import mz.co.zelaurbana.dto.OccurrenceReferralResponse;
 import mz.co.zelaurbana.dto.OccurrenceResponse;
 import mz.co.zelaurbana.dto.PublicOccurrenceResponse;
 import mz.co.zelaurbana.dto.RespondAssignmentRequest;
 import mz.co.zelaurbana.dto.SelectEntityRequest;
-import mz.co.zelaurbana.dto.SelectTeamRequest;
 import mz.co.zelaurbana.dto.StatusHistoryResponse;
-import mz.co.zelaurbana.dto.TeamAssignmentResponse;
 import mz.co.zelaurbana.dto.UpdateOccurrenceRequest;
 import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
 import mz.co.zelaurbana.entity.User;
@@ -132,22 +132,22 @@ public class OccurrenceController {
         return assignmentService.eligibleEntities(actorId(actor), id);
     }
 
-    @PostMapping("/{id}/team-selection")
-    public OccurrenceResponse selectTeam(@AuthenticationPrincipal User actor,
-            @PathVariable String id, @RequestBody SelectTeamRequest request) {
-        return OccurrenceResponse.from(assignmentService.selectTeam(actorId(actor), id, request));
-    }
-
     @GetMapping("/{id}/assignments")
     public List<OccurrenceAssignmentResponse> assignmentHistory(@AuthenticationPrincipal User actor,
             @PathVariable String id) {
         return assignmentService.assignmentHistory(actorId(actor), id);
     }
 
-    @GetMapping("/{id}/team-assignments")
-    public List<TeamAssignmentResponse> teamAssignmentHistory(@AuthenticationPrincipal User actor,
+    @PostMapping("/{id}/forward")
+    public OccurrenceResponse forward(@AuthenticationPrincipal User actor,
+            @PathVariable String id, @RequestBody ForwardOccurrenceRequest request) {
+        return OccurrenceResponse.from(assignmentService.forward(actorId(actor), id, request));
+    }
+
+    @GetMapping("/{id}/referrals")
+    public List<OccurrenceReferralResponse> referralHistory(@AuthenticationPrincipal User actor,
             @PathVariable String id) {
-        return assignmentService.teamAssignmentHistory(actorId(actor), id);
+        return assignmentService.referralHistory(actorId(actor), id);
     }
 
     @GetMapping("/{id}/history")

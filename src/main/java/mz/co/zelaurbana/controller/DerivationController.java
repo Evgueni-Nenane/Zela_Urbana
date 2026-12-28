@@ -17,22 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 import mz.co.zelaurbana.dto.DerivationRequest;
 import mz.co.zelaurbana.dto.DerivationResponse;
 import mz.co.zelaurbana.dto.ScopeRequest;
-import mz.co.zelaurbana.dto.TeamRequest;
-import mz.co.zelaurbana.dto.TeamResponse;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.service.DerivationService;
-import mz.co.zelaurbana.service.TeamService;
 
 @RestController
 @RequestMapping("/derivations")
 public class DerivationController {
 
     private final DerivationService derivationService;
-    private final TeamService teamService;
 
-    public DerivationController(DerivationService derivationService, TeamService teamService) {
+    public DerivationController(DerivationService derivationService) {
         this.derivationService = derivationService;
-        this.teamService = teamService;
     }
 
     @PutMapping("/{id}")
@@ -57,18 +52,6 @@ public class DerivationController {
     public DerivationResponse removeScope(@AuthenticationPrincipal User actor,
             @PathVariable Long id, @PathVariable Long scopeId) {
         return derivationService.removeScope(actorId(actor), id, scopeId);
-    }
-
-    @GetMapping("/{id}/teams")
-    public List<TeamResponse> listTeams(@AuthenticationPrincipal User actor, @PathVariable Long id) {
-        return teamService.listByDerivation(actorId(actor), id);
-    }
-
-    @PostMapping("/{id}/teams")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TeamResponse createTeam(@AuthenticationPrincipal User actor,
-            @PathVariable Long id, @RequestBody TeamRequest request) {
-        return teamService.create(actorId(actor), id, request);
     }
 
     private static Long actorId(User actor) {
