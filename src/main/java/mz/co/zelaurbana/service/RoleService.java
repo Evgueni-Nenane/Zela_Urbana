@@ -9,6 +9,7 @@ import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.PermissionResponse;
 import mz.co.zelaurbana.dto.RoleRequest;
 import mz.co.zelaurbana.dto.RoleResponse;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Permission;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
 import mz.co.zelaurbana.entity.Role;
@@ -30,17 +31,20 @@ public class RoleService {
     private final ResponsibleEntityRepository responsibleEntityRepository;
     private final UserRepository userRepository;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public RoleService(RoleRepository roleRepository,
             PermissionRepository permissionRepository,
             ResponsibleEntityRepository responsibleEntityRepository,
             UserRepository userRepository,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.responsibleEntityRepository = responsibleEntityRepository;
         this.userRepository = userRepository;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -84,10 +88,13 @@ public class RoleService {
 
     @Transactional
     public RoleResponse createGlobalRole(Long actorId, RoleRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_GLOBAL_ROLES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_GLOBAL_ROLES);
         Role role = new Role();
         applyRoleFields(role, request, null, true);
-        return RoleResponse.from(roleRepository.save(role));
+        Role saved = roleRepository.save(role);
+        auditService.record(actor, AuditAction.ROLE_CREATED, "Role: " + saved.getRoleId(),
+                "Criado perfil global " + saved.getName());
+        return RoleResponse.from(saved);
     }
 
     @Transactional
@@ -99,7 +106,10 @@ public class RoleService {
         Role role = new Role();
         role.setResponsibleEntity(entity);
         applyRoleFields(role, request, entity, false);
-        return RoleResponse.from(roleRepository.save(role));
+        Role saved = roleRepository.save(role);
+        auditService.record(actor, AuditAction.ROLE_CREATED, "Role: " + saved.getRoleId(),
+                "Criado perfil " + saved.getName() + " na entidade " + entity.getName());
+        return RoleResponse.from(saved);
     }
 
     @Transactional
@@ -127,7 +137,10 @@ public class RoleService {
         if (request.permissionIds() != null) {
             role.setPermissions(resolvePermissions(request.permissionIds(), role.getResponsibleEntity() != null));
         }
-        return RoleResponse.from(roleRepository.save(role));
+        Role saved = roleRepository.save(role);
+        auditService.record(actor, AuditAction.ROLE_UPDATED, "Role: " + saved.getRoleId(),
+                "Actualizado perfil " + saved.getName());
+        return RoleResponse.from(saved);
     }
 
     @Transactional
@@ -142,6 +155,8 @@ public class RoleService {
             throw new ConflictException("Role em uso por utilizadores");
         }
         roleRepository.delete(role);
+        auditService.record(actor, AuditAction.ROLE_DELETED, "Role: " + roleId,
+                "Removido perfil " + role.getName());
     }
 
     private void applyRoleFields(Role role, RoleRequest request, ResponsibleEntity entity, boolean global) {

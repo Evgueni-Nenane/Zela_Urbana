@@ -8,7 +8,9 @@ import org.springframework.transaction.annotation.Transactional;
 import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.CreateCategoryRequest;
 import mz.co.zelaurbana.dto.UpdateCategoryRequest;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Category;
+import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.exception.BadRequestException;
 import mz.co.zelaurbana.exception.ResourceNotFoundException;
 import mz.co.zelaurbana.repository.CategoryRepository;
@@ -21,10 +23,13 @@ public class CategoryService {
 
     private final CategoryRepository categoryRepository;
     private final AccessService accessService;
+    private final AuditService auditService;
 
-    public CategoryService(CategoryRepository categoryRepository, AccessService accessService) {
+    public CategoryService(CategoryRepository categoryRepository, AccessService accessService,
+            AuditService auditService) {
         this.categoryRepository = categoryRepository;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -39,7 +44,7 @@ public class CategoryService {
 
     @Transactional
     public Category createCategory(Long actorId, CreateCategoryRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
         if (request == null) {
             throw new BadRequestException("Dados da categoria são obrigatórios");
         }
@@ -47,12 +52,16 @@ public class CategoryService {
         category.setName(requiredText(request.name(), "name", NAME_MAX_LENGTH));
         category.setDescription(requiredText(request.description(), "description", DESCRIPTION_MAX_LENGTH));
 
-        return categoryRepository.save(category);
+        Category saved = categoryRepository.save(category);
+        auditService.record(actor, AuditAction.CATEGORY_CREATED,
+                "Category: " + saved.getCategoryId(),
+                "Criada categoria " + saved.getName());
+        return saved;
     }
 
     @Transactional
     public Category updateCategory(Long actorId, Long id, UpdateCategoryRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
         if (request == null) {
             throw new BadRequestException("Dados da categoria são obrigatórios");
         }
@@ -65,14 +74,20 @@ public class CategoryService {
             category.setDescription(requiredText(request.description(), "description", DESCRIPTION_MAX_LENGTH));
         }
 
-        return categoryRepository.save(category);
+        Category saved = categoryRepository.save(category);
+        auditService.record(actor, AuditAction.CATEGORY_UPDATED,
+                "Category: " + saved.getCategoryId(),
+                "Actualizada categoria " + saved.getName());
+        return saved;
     }
 
     @Transactional
     public void deleteCategory(Long actorId, Long id) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_CATEGORIES);
         Category category = findCategory(id);
         categoryRepository.delete(category);
+        auditService.record(actor, AuditAction.CATEGORY_DELETED, "Category: " + id,
+                "Removida categoria " + category.getName());
     }
 
     private Category findCategory(Long id) {
