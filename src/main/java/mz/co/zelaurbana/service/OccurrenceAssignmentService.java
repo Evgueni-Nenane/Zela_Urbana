@@ -17,6 +17,7 @@ import mz.co.zelaurbana.dto.SelectEntityRequest;
 import mz.co.zelaurbana.dto.StatusHistoryResponse;
 import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
 import mz.co.zelaurbana.entity.AssignmentStatus;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Derivation;
 import mz.co.zelaurbana.entity.Occurrence;
 import mz.co.zelaurbana.entity.OccurrenceAssignment;
@@ -57,6 +58,7 @@ public class OccurrenceAssignmentService {
     private final ResponsibleEntityRepository responsibleEntityRepository;
     private final OccurrenceEligibilityService eligibilityService;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public OccurrenceAssignmentService(OccurrenceRepository occurrenceRepository,
             OccurrenceAssignmentRepository assignmentRepository,
@@ -65,7 +67,8 @@ public class OccurrenceAssignmentService {
             DerivationRepository derivationRepository,
             ResponsibleEntityRepository responsibleEntityRepository,
             OccurrenceEligibilityService eligibilityService,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.occurrenceRepository = occurrenceRepository;
         this.assignmentRepository = assignmentRepository;
         this.referralRepository = referralRepository;
@@ -74,6 +77,7 @@ public class OccurrenceAssignmentService {
         this.responsibleEntityRepository = responsibleEntityRepository;
         this.eligibilityService = eligibilityService;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -94,10 +98,16 @@ public class OccurrenceAssignmentService {
 
     @Transactional
     public Occurrence redistribute(Long actorId, String occurrenceId) {
-        accessService.requirePermission(actorId, Permissions.DISTRIBUTE_OCCURRENCE);
+        User actor = accessService.requirePermission(actorId, Permissions.DISTRIBUTE_OCCURRENCE);
         Occurrence occurrence = findOccurrence(occurrenceId);
         ensureAwaitingDistribution(occurrence);
         autoDistribute(occurrence);
+        ResponsibleEntity assigned = occurrence.getResponsibleEntity();
+        auditService.record(actor, AuditAction.OCCURRENCE_REDISTRIBUTED,
+                "Occurrence: " + occurrenceId,
+                assigned == null
+                        ? "Redistribuída ocorrência sem entidade elegível"
+                        : "Redistribuída ocorrência para " + assigned.getName());
         return occurrence;
     }
 
@@ -140,6 +150,9 @@ public class OccurrenceAssignmentService {
             throw new BadRequestException("A entidade seleccionada não é elegível para esta ocorrência");
         }
         assignEntity(occurrence, entity, actor);
+        auditService.record(actor, AuditAction.OCCURRENCE_ASSIGNED,
+                "Occurrence: " + occurrenceId,
+                "Atribuída ocorrência à entidade " + entity.getName());
         return occurrence;
     }
 
@@ -172,6 +185,9 @@ public class OccurrenceAssignmentService {
             routeDerivation(occurrence, assignment.getRequestedDerivation());
             occurrence.setLastUpdateDate(now);
             occurrenceRepository.save(occurrence);
+            auditService.record(actor, AuditAction.ASSIGNMENT_ACCEPTED,
+                    "Occurrence: " + occurrenceId,
+                    "Aceite pela entidade " + assignment.getResponsibleEntity().getName());
             return occurrence;
         }
 
@@ -193,6 +209,10 @@ public class OccurrenceAssignmentService {
         occurrence.setLastUpdateDate(now);
         autoDistribute(occurrence);
         occurrenceRepository.save(occurrence);
+        auditService.record(actor, AuditAction.ASSIGNMENT_REFUSED,
+                "Occurrence: " + occurrenceId,
+                "Recusada pela entidade " + assignment.getResponsibleEntity().getName()
+                        + " (" + request.reason().name() + ")");
         return occurrence;
     }
 
@@ -260,7 +280,11 @@ public class OccurrenceAssignmentService {
         occurrence.setDerivation(destination);
         occurrence.setRoutingIssue(null);
         occurrence.setLastUpdateDate(now);
-        return occurrenceRepository.save(occurrence);
+        Occurrence saved = occurrenceRepository.save(occurrence);
+        auditService.record(actor, AuditAction.OCCURRENCE_FORWARDED,
+                "Occurrence: " + occurrenceId,
+                "Reencaminhada para a derivação " + destination.getName());
+        return saved;
     }
 
     private Occurrence forwardToEntity(User actor, Occurrence occurrence, ResponsibleEntity fromEntity,
@@ -307,6 +331,9 @@ public class OccurrenceAssignmentService {
         assignment.setAssignedAt(now);
         assignment.setStatus(AssignmentStatus.PENDING);
         assignmentRepository.save(assignment);
+        auditService.record(actor, AuditAction.OCCURRENCE_FORWARDED,
+                "Occurrence: " + occurrence.getOccurrenceId(),
+                "Reencaminhada para a entidade " + destinationEntity.getName());
         return occurrence;
     }
 
@@ -353,7 +380,11 @@ public class OccurrenceAssignmentService {
 
         occurrence.setStatus(status);
         occurrence.setLastUpdateDate(now);
-        return occurrenceRepository.save(occurrence);
+        Occurrence saved = occurrenceRepository.save(occurrence);
+        auditService.record(actor, AuditAction.OCCURRENCE_STATUS_CHANGED,
+                "Occurrence: " + occurrence.getOccurrenceId(),
+                "Estado: " + history.getLastStatus() + " -> " + history.getNewStatus());
+        return saved;
     }
 
     @Transactional

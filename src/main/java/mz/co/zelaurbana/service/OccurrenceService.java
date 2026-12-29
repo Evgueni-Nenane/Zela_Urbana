@@ -16,6 +16,7 @@ import mz.co.zelaurbana.config.security.Permissions;
 import mz.co.zelaurbana.dto.CreateOccurrenceRequest;
 import mz.co.zelaurbana.dto.UpdateOccurrenceRequest;
 import mz.co.zelaurbana.dto.UpdateOccurrenceStatusRequest;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Category;
 import mz.co.zelaurbana.entity.Occurrence;
 import mz.co.zelaurbana.entity.OccurrenceStatus;
@@ -37,17 +38,20 @@ public class OccurrenceService {
     private final LocationResolutionService locationResolutionService;
     private final OccurrenceAssignmentService assignmentService;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public OccurrenceService(OccurrenceRepository occurrenceRepository,
             CategoryService categoryService,
             LocationResolutionService locationResolutionService,
             OccurrenceAssignmentService assignmentService,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.occurrenceRepository = occurrenceRepository;
         this.categoryService = categoryService;
         this.locationResolutionService = locationResolutionService;
         this.assignmentService = assignmentService;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -106,6 +110,9 @@ public class OccurrenceService {
         occurrence = occurrenceRepository.save(occurrence);
 
         assignmentService.autoDistribute(occurrence);
+        auditService.record(actor, AuditAction.OCCURRENCE_CREATED,
+                "Occurrence: " + occurrence.getOccurrenceId(),
+                "Registada ocorrência: " + occurrence.getTitle());
         return occurrence;
     }
 
@@ -169,15 +176,22 @@ public class OccurrenceService {
             assignmentService.reevaluateAfterDetailsChange(occurrence, actor, locationChanged);
         }
         occurrence.setLastUpdateDate(LocalDateTime.now());
-        return occurrenceRepository.save(occurrence);
+        Occurrence saved = occurrenceRepository.save(occurrence);
+        auditService.record(actor, AuditAction.OCCURRENCE_UPDATED,
+                "Occurrence: " + saved.getOccurrenceId(),
+                "Actualizada ocorrência: " + saved.getTitle());
+        return saved;
     }
 
     @Transactional
     public void deleteOccurrence(Long actorId, String occurrenceId) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_OCCURRENCES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_OCCURRENCES);
         Occurrence occurrence = findOccurrence(occurrenceId);
         assignmentService.deleteHistory(occurrenceId);
         occurrenceRepository.delete(occurrence);
+        auditService.record(actor, AuditAction.OCCURRENCE_DELETED,
+                "Occurrence: " + occurrenceId,
+                "Removida ocorrência: " + occurrence.getTitle());
     }
 
     private Occurrence findOccurrence(String occurrenceId) {
