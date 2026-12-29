@@ -20,6 +20,7 @@ public final class Permissions {
     public static final String VIEW_DERIVATION_OCCURRENCES = "VIEW_DERIVATION_OCCURRENCES";
     public static final String DISTRIBUTE_OCCURRENCE = "DISTRIBUTE_OCCURRENCE";
     public static final String FORWARD_OCCURRENCE = "FORWARD_OCCURRENCE";
+    public static final String VIEW_AUDIT_LOGS = "VIEW_AUDIT_LOGS";
 
     /** Permissões removidas do modelo operacional, limpas pelo seed. */
     public static final List<String> OBSOLETE = List.of(
@@ -42,7 +43,9 @@ public final class Permissions {
             new Definition(DISTRIBUTE_OCCURRENCE,
                     "Distribuir ocorrências entre entidades elegíveis", true),
             new Definition(FORWARD_OCCURRENCE,
-                    "Reencaminhar ocorrências da própria derivação", true)
+                    "Reencaminhar ocorrências da própria derivação", true),
+            new Definition(VIEW_AUDIT_LOGS,
+                    "Consultar o registo de auditoria do sistema", false)
     );
 
     private Permissions() {

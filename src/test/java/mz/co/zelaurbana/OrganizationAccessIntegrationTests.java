@@ -178,7 +178,7 @@ class OrganizationAccessIntegrationTests extends InstitutionalIntegrationTest {
         assertFalse(headPermissions.stream().anyMatch(item -> item.name().equals("MANAGE_USERS")));
 
         List<PermissionResponse> adminPermissions = roleService.listPermissions(adminId);
-        assertEquals(11, adminPermissions.size());
+        assertEquals(12, adminPermissions.size());
         assertTrue(adminPermissions.stream().anyMatch(item -> item.name().equals("MANAGE_USERS")));
     }
 

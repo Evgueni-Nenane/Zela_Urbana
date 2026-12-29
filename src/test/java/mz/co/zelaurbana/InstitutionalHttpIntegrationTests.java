@@ -91,7 +91,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
         mockMvc.perform(get("/permissions")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(11));
+                .andExpect(jsonPath("$.length()").value(12));
     }
 
     @Test
@@ -245,7 +245,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                                 {"email":"admin@zelaurbana.mz","password":"Admin@12345"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.user.permissions.length()").value(11))
+                .andExpect(jsonPath("$.user.permissions.length()").value(12))
                 .andExpect(jsonPath("$.user.permissions[?(@ == 'MANAGE_USERS')]").exists())
                 .andReturn();
         String token = objectMapper.readTree(login.getResponse().getContentAsString())
@@ -255,7 +255,7 @@ class InstitutionalHttpIntegrationTests extends InstitutionalIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ADMIN"))
-                .andExpect(jsonPath("$.permissions.length()").value(11));
+                .andExpect(jsonPath("$.permissions.length()").value(12));
     }
 
     @Test
