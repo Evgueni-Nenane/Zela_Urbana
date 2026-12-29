@@ -9,6 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Session;
 import mz.co.zelaurbana.entity.User;
 import mz.co.zelaurbana.repository.UserRepository;
@@ -19,12 +20,14 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final SessionService sessionService;
+    private final AuditService auditService;
 
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-            SessionService sessionService) {
+            SessionService sessionService, AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.sessionService = sessionService;
+        this.auditService = auditService;
     }
 
     /**
@@ -51,7 +54,10 @@ public class AuthService {
             throw new DisabledException("Conta desativada");
         }
 
-        return sessionService.create(user);
+        Session session = sessionService.create(user);
+        auditService.record(user, AuditAction.USER_LOGIN, "User: " + user.getUserId(),
+                "Início de sessão de " + user.fullName());
+        return session;
     }
 
     public void logout(String token) {

@@ -15,6 +15,7 @@ import mz.co.zelaurbana.dto.CreateUserRequest;
 import mz.co.zelaurbana.dto.RegisterRequest;
 import mz.co.zelaurbana.dto.UpdateUserRequest;
 import mz.co.zelaurbana.dto.UserOrganizationRequest;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Derivation;
 import mz.co.zelaurbana.entity.Permission;
 import mz.co.zelaurbana.entity.ResponsibleEntity;
@@ -51,6 +52,7 @@ public class UserService {
     private final SessionRepository sessionRepository;
     private final PasswordEncoder passwordEncoder;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public UserService(UserRepository userRepository,
             RoleRepository roleRepository,
@@ -61,7 +63,8 @@ public class UserService {
             StatusHistoryRepository statusHistoryRepository,
             SessionRepository sessionRepository,
             PasswordEncoder passwordEncoder,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.responsibleEntityRepository = responsibleEntityRepository;
@@ -72,6 +75,7 @@ public class UserService {
         this.sessionRepository = sessionRepository;
         this.passwordEncoder = passwordEncoder;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -140,7 +144,10 @@ public class UserService {
         user.setRole(role);
         user.setResponsibleEntity(responsible);
         user.setDerivation(derivation);
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        auditService.record(actor, AuditAction.USER_CREATED, "User: " + saved.getUserId(),
+                "Criado utilizador " + saved.getEmail());
+        return saved;
     }
 
     @Transactional
@@ -170,7 +177,10 @@ public class UserService {
         user.setRole(citizenRole);
         user.setResponsibleEntity(null);
         user.setDerivation(null);
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        auditService.record(saved, AuditAction.USER_REGISTERED, "User: " + saved.getUserId(),
+                "Registo de cidadão " + saved.getEmail());
+        return saved;
     }
 
     @Transactional
@@ -232,7 +242,10 @@ public class UserService {
         if (request.active() != null) {
             user.setActive(request.active());
         }
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        auditService.record(actor, AuditAction.USER_UPDATED, "User: " + saved.getUserId(),
+                "Actualizado utilizador " + saved.getEmail());
+        return saved;
     }
 
     @Transactional
@@ -247,17 +260,21 @@ public class UserService {
 
         Derivation derivation = resolvePlacement(user.getResponsibleEntity(), request.derivationId());
         user.setDerivation(derivation);
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        auditService.record(actor, AuditAction.USER_ORGANIZATION_UPDATED,
+                "User: " + saved.getUserId(),
+                "Colocação de " + saved.getEmail() + " em "
+                        + (derivation == null ? "sem derivação" : "derivação " + derivation.getName()));
+        return saved;
     }
 
     @Transactional
     public void changePassword(Long id, ChangePasswordRequest request) {
         User user = findUser(id);
-        if (request == null) {
-            throw new BadRequestException("Nova password obrigatória");
-        }
-        String newPassword = validPassword(request.newPassword());
-        user.setPassword(passwordEncoder.encode(newPassword));
+        applyPasswordChange(user, request);
+        auditService.record(user, AuditAction.USER_PASSWORD_CHANGED,
+                "User: " + user.getUserId(),
+                "Password alterada pelo próprio utilizador");
     }
 
     @Transactional
@@ -266,7 +283,22 @@ public class UserService {
         if (!actor.getUserId().equals(id) && !accessService.hasPermission(actor, Permissions.MANAGE_USERS)) {
             throw new ForbiddenException("Sem permissão para alterar a password deste utilizador");
         }
-        changePassword(id, request);
+        User target = findUser(id);
+        applyPasswordChange(target, request);
+        boolean selfChange = actor.getUserId().equals(target.getUserId());
+        auditService.record(actor, AuditAction.USER_PASSWORD_CHANGED,
+                "User: " + target.getUserId(),
+                selfChange
+                        ? "Password alterada pelo próprio utilizador"
+                        : "Password alterada por administrador");
+    }
+
+    private void applyPasswordChange(User user, ChangePasswordRequest request) {
+        if (request == null) {
+            throw new BadRequestException("Nova password obrigatória");
+        }
+        String newPassword = validPassword(request.newPassword());
+        user.setPassword(passwordEncoder.encode(newPassword));
     }
 
     @Transactional
@@ -291,6 +323,9 @@ public class UserService {
                 || statusHistoryRepository.existsByChangedBy_UserId(id)) {
             throw new ConflictException("O utilizador possui histórico institucional e não pode ser removido");
         }
+        auditService.record(actor, AuditAction.USER_DELETED, "User: " + user.getUserId(),
+                "Removido utilizador " + user.getEmail());
+        auditService.detachActor(user.getUserId());
         sessionRepository.deleteByUser(user);
         userRepository.delete(user);
     }
