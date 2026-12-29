@@ -45,10 +45,7 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(List.of(
                 "http://localhost:*",
                 "http://127.0.0.1:*",
-                "https://*.trycloudflare.com",
-                "https://*.lhr.life",
-                "https://*.pinggy-free.link",
-                "https://*.free.pinggy.net"));
+                "https://*.trycloudflare.com"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 "Authorization", "Content-Type", "X-Session-Token", "X-Requested-With"));
