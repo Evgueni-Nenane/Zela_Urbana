@@ -17,6 +17,7 @@ import mz.co.zelaurbana.dto.ScopeConflict;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
 import mz.co.zelaurbana.dto.UpdateResponsibleEntityRequest;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Category;
 import mz.co.zelaurbana.entity.Derivation;
 import mz.co.zelaurbana.entity.DerivationScope;
@@ -45,6 +46,7 @@ public class ResponsibleEntityService {
     private final DerivationScopeRepository derivationScopeRepository;
     private final TerritoryService territoryService;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public ResponsibleEntityService(ResponsibleEntityRepository responsibleEntityRepository,
             CategoryRepository categoryRepository,
@@ -53,7 +55,8 @@ public class ResponsibleEntityService {
             DerivationRepository derivationRepository,
             DerivationScopeRepository derivationScopeRepository,
             TerritoryService territoryService,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.responsibleEntityRepository = responsibleEntityRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
@@ -62,6 +65,7 @@ public class ResponsibleEntityService {
         this.derivationScopeRepository = derivationScopeRepository;
         this.territoryService = territoryService;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -91,7 +95,7 @@ public class ResponsibleEntityService {
 
     @Transactional
     public ResponsibleEntityResponse create(Long actorId, CreateResponsibleEntityRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
         if (request == null) {
             throw new BadRequestException("Dados da entidade responsável são obrigatórios");
         }
@@ -129,12 +133,15 @@ public class ResponsibleEntityService {
         headUser.setResponsibleEntity(entity);
         userRepository.save(headUser);
 
+        auditService.record(actor, AuditAction.ENTITY_CREATED,
+                "ResponsibleEntity: " + entity.getResponsibleId(),
+                "Criada entidade responsável " + entity.getName());
         return toResponse(entity);
     }
 
     @Transactional
     public ResponsibleEntityResponse update(Long actorId, Long entityId, UpdateResponsibleEntityRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
         if (request == null) {
             throw new BadRequestException("Dados da entidade responsável são obrigatórios");
         }
@@ -151,12 +158,16 @@ public class ResponsibleEntityService {
         if (request.categoryIds() != null) {
             entity.setCategories(resolveCategories(request.categoryIds()));
         }
-        return toResponse(responsibleEntityRepository.save(entity));
+        ResponsibleEntity saved = responsibleEntityRepository.save(entity);
+        auditService.record(actor, AuditAction.ENTITY_UPDATED,
+                "ResponsibleEntity: " + saved.getResponsibleId(),
+                "Actualizada entidade responsável " + saved.getName());
+        return toResponse(saved);
     }
 
     @Transactional
     public ResponsibleEntityResponse addScope(Long actorId, Long entityId, ScopeRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
         ResponsibleEntity entity = findEntity(entityId);
         TerritoryService.ResolvedTerritory territory = territoryService.resolve(request);
         List<EntityScope> existing = entityScopeRepository.findByResponsibleEntity_ResponsibleId(entityId);
@@ -169,12 +180,15 @@ public class ResponsibleEntityService {
         scope.setResponsibleEntity(entity);
         territoryService.apply(scope, territory);
         entityScopeRepository.save(scope);
+        auditService.record(actor, AuditAction.ENTITY_SCOPE_ADDED,
+                "ResponsibleEntity: " + entityId,
+                "Adicionado âmbito territorial à entidade " + entity.getName());
         return toResponse(entity);
     }
 
     @Transactional
     public EntityScopeBatchResponse addScopes(Long actorId, Long entityId, ScopeBatchRequest request) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
         ResponsibleEntity entity = findEntity(entityId);
         if (request == null || request.scopes() == null || request.scopes().isEmpty()) {
             throw new BadRequestException("Indique pelo menos um âmbito territorial");
@@ -221,12 +235,18 @@ public class ResponsibleEntityService {
             scopes.add(scope);
         }
         entityScopeRepository.saveAll(scopes);
+        if (!scopes.isEmpty()) {
+            auditService.record(actor, AuditAction.ENTITY_SCOPE_ADDED,
+                    "ResponsibleEntity: " + entityId,
+                    "Adicionados " + scopes.size() + " âmbitos territoriais à entidade "
+                            + entity.getName());
+        }
         return new EntityScopeBatchResponse(toResponse(entity), scopes.size(), List.of());
     }
 
     @Transactional
     public ResponsibleEntityResponse removeScope(Long actorId, Long entityId, Long scopeId) {
-        accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
+        User actor = accessService.requirePermission(actorId, Permissions.MANAGE_ENTITIES);
         ResponsibleEntity entity = findEntity(entityId);
         EntityScope scope = entityScopeRepository.findById(scopeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Âmbito da entidade não encontrado: " + scopeId));
@@ -252,6 +272,9 @@ public class ResponsibleEntityService {
         }
 
         entityScopeRepository.delete(scope);
+        auditService.record(actor, AuditAction.ENTITY_SCOPE_REMOVED,
+                "ResponsibleEntity: " + entityId,
+                "Removido âmbito territorial da entidade " + entity.getName());
         return toResponse(entity);
     }
 

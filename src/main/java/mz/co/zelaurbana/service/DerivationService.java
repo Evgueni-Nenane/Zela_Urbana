@@ -14,6 +14,7 @@ import mz.co.zelaurbana.dto.ScopeBatchRequest;
 import mz.co.zelaurbana.dto.ScopeConflict;
 import mz.co.zelaurbana.dto.ScopeRequest;
 import mz.co.zelaurbana.dto.ScopeResponse;
+import mz.co.zelaurbana.entity.AuditAction;
 import mz.co.zelaurbana.entity.Derivation;
 import mz.co.zelaurbana.entity.DerivationScope;
 import mz.co.zelaurbana.entity.EntityScope;
@@ -45,6 +46,7 @@ public class DerivationService {
     private final OccurrenceRepository occurrenceRepository;
     private final TerritoryService territoryService;
     private final AccessService accessService;
+    private final AuditService auditService;
 
     public DerivationService(DerivationRepository derivationRepository,
             DerivationScopeRepository derivationScopeRepository,
@@ -55,7 +57,8 @@ public class DerivationService {
             UserRepository userRepository,
             OccurrenceRepository occurrenceRepository,
             TerritoryService territoryService,
-            AccessService accessService) {
+            AccessService accessService,
+            AuditService auditService) {
         this.derivationRepository = derivationRepository;
         this.derivationScopeRepository = derivationScopeRepository;
         this.entityScopeRepository = entityScopeRepository;
@@ -66,6 +69,7 @@ public class DerivationService {
         this.occurrenceRepository = occurrenceRepository;
         this.territoryService = territoryService;
         this.accessService = accessService;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -106,7 +110,11 @@ public class DerivationService {
             }
             derivation.setParentDerivation(parent);
         }
-        return toResponse(derivationRepository.save(derivation));
+        Derivation saved = derivationRepository.save(derivation);
+        auditService.record(actor, AuditAction.DERIVATION_CREATED,
+                "Derivation: " + saved.getDerivationId(),
+                "Criada derivação " + saved.getName() + " em " + entity.getName());
+        return toResponse(saved);
     }
 
     @Transactional
@@ -138,7 +146,11 @@ public class DerivationService {
             ensureNoCycle(derivation, parent);
             derivation.setParentDerivation(parent);
         }
-        return toResponse(derivationRepository.save(derivation));
+        Derivation saved = derivationRepository.save(derivation);
+        auditService.record(actor, AuditAction.DERIVATION_UPDATED,
+                "Derivation: " + saved.getDerivationId(),
+                "Actualizada derivação " + saved.getName());
+        return toResponse(saved);
     }
 
     @Transactional
@@ -163,6 +175,9 @@ public class DerivationService {
         derivationScopeRepository.deleteAll(
                 derivationScopeRepository.findByDerivation_DerivationId(derivationId));
         derivationRepository.delete(derivation);
+        auditService.record(actor, AuditAction.DERIVATION_DELETED,
+                "Derivation: " + derivationId,
+                "Removida derivação " + derivation.getName());
     }
 
     @Transactional
@@ -209,6 +224,9 @@ public class DerivationService {
         scope.setDerivation(derivation);
         territoryService.apply(scope, territory);
         derivationScopeRepository.save(scope);
+        auditService.record(actor, AuditAction.DERIVATION_SCOPE_ADDED,
+                "Derivation: " + derivationId,
+                "Adicionado âmbito territorial à derivação " + derivation.getName());
         return toResponse(derivation);
     }
 
@@ -290,6 +308,12 @@ public class DerivationService {
             scopes.add(scope);
         }
         derivationScopeRepository.saveAll(scopes);
+        if (!scopes.isEmpty()) {
+            auditService.record(actor, AuditAction.DERIVATION_SCOPE_ADDED,
+                    "Derivation: " + derivationId,
+                    "Adicionados " + scopes.size() + " âmbitos territoriais à derivação "
+                            + derivation.getName());
+        }
         return new DerivationScopeBatchResponse(toResponse(derivation), scopes.size(), List.of());
     }
 
@@ -304,6 +328,9 @@ public class DerivationService {
             throw new BadRequestException("O âmbito não pertence à derivação indicada");
         }
         derivationScopeRepository.delete(scope);
+        auditService.record(actor, AuditAction.DERIVATION_SCOPE_REMOVED,
+                "Derivation: " + derivationId,
+                "Removido âmbito territorial da derivação " + derivation.getName());
         return toResponse(derivation);
     }
 
