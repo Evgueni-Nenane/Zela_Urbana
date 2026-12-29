@@ -26,7 +26,7 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
             @Param("actorId") Long actorId,
             @Param("affectedEntity") String affectedEntity);
 
-    @Modifying(flushAutomatically = true)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update AuditLog a set a.actor = null where a.actor.userId = :userId")
     int detachActor(@Param("userId") Long userId);
 }
